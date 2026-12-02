@@ -122,6 +122,7 @@ function CheckoutPage() {
   const [otpRequired, setOtpRequired] = useState(false);
   const [otpCode, setOtpCode] = useState("");
   const [resendCooldown, setResendCooldown] = useState(60);
+  const otpInputRef = useRef<HTMLInputElement | null>(null);
 
   // Modal Dialog Notification State (replacing transient toasts)
   const [checkoutModal, setCheckoutModal] = useState<{
@@ -157,6 +158,21 @@ function CheckoutPage() {
   const closeModal = useCallback(() => {
     setCheckoutModal((prev) => ({ ...prev, isOpen: false }));
   }, []);
+
+  // Auto-focus OTP input as soon as the OTP popup closes (or when OTP step mounts)
+  const focusOtpInput = useCallback(() => {
+    requestAnimationFrame(() => {
+      otpInputRef.current?.focus();
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!otpRequired || checkoutModal.isOpen) return;
+    const timer = setTimeout(() => {
+      otpInputRef.current?.focus();
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [otpRequired, checkoutModal.isOpen]);
 
   // Countdown timer for OTP resend
   useEffect(() => {
@@ -491,9 +507,9 @@ function CheckoutPage() {
           onPrimary:
             err?.code === "SESSION_EXPIRED"
               ? async () => {
-                  await supabase.auth.signOut();
-                  navigate({ to: "/login" });
-                }
+                await supabase.auth.signOut();
+                navigate({ to: "/login" });
+              }
               : () => checkPaymentStatus(true),
         });
       }
@@ -618,9 +634,9 @@ function CheckoutPage() {
         primaryLabel: isSessionExpired ? "Log In Again" : "Review Details",
         onPrimary: isSessionExpired
           ? async () => {
-              await supabase.auth.signOut();
-              navigate({ to: "/login" });
-            }
+            await supabase.auth.signOut();
+            navigate({ to: "/login" });
+          }
           : undefined,
       });
     },
@@ -676,9 +692,9 @@ function CheckoutPage() {
         primaryLabel: isSessionExpired ? "Log In Again" : "Try Again",
         onPrimary: isSessionExpired
           ? async () => {
-              await supabase.auth.signOut();
-              navigate({ to: "/login" });
-            }
+            await supabase.auth.signOut();
+            navigate({ to: "/login" });
+          }
           : undefined,
       });
     },
@@ -1016,6 +1032,19 @@ function CheckoutPage() {
                         placeholder="e.g. 0244123456"
                         value={moolrePhone}
                         onChange={(e) => setMoolrePhone(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (
+                            e.key === "Enter" &&
+                            !otpRequired &&
+                            !promptSent &&
+                            moolrePhone.trim() &&
+                            !moolreMutation.isPending &&
+                            !isWaitingPrompt
+                          ) {
+                            e.preventDefault();
+                            moolreMutation.mutate();
+                          }
+                        }}
                         className="w-full pl-10 pr-4 py-3 text-sm font-mono font-bold rounded-xl border border-slate-300 dark:border-white/15 bg-white dark:bg-white/5 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500 transition-colors"
                       />
                     </div>
@@ -1045,12 +1074,23 @@ function CheckoutPage() {
                         {/* Redesigned 6-Digit Segmented OTP Input */}
                         <div className="flex justify-center py-2">
                           <InputOTP
+                            ref={otpInputRef}
                             maxLength={6}
                             value={otpCode}
                             onChange={(val) => setOtpCode(val)}
                             onComplete={(code) => {
                               if (code.length === 6 && !verifyOtpMutation.isPending) {
                                 verifyOtpMutation.mutate(code);
+                              }
+                            }}
+                            onKeyDown={(e) => {
+                              if (
+                                e.key === "Enter" &&
+                                otpCode.length === 6 &&
+                                !verifyOtpMutation.isPending
+                              ) {
+                                e.preventDefault();
+                                verifyOtpMutation.mutate(otpCode);
                               }
                             }}
                             disabled={verifyOtpMutation.isPending}
@@ -1511,7 +1551,24 @@ function CheckoutPage() {
 
         {/* ── Central Checkout Notification Modal (Replacing Toasts) ─────────────── */}
         <Dialog open={checkoutModal.isOpen} onOpenChange={(open) => !open && closeModal()}>
-          <DialogContent className="max-w-[420px] w-[92%] p-6 sm:p-7 rounded-3xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900 shadow-2xl">
+          <DialogContent
+            onCloseAutoFocus={(e) => {
+              if (otpRequired) {
+                e.preventDefault();
+                focusOtpInput();
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && checkoutModal.isOpen) {
+                e.preventDefault();
+                if (checkoutModal.onPrimary) {
+                  checkoutModal.onPrimary();
+                }
+                closeModal();
+              }
+            }}
+            className="max-w-[420px] w-[92%] p-6 sm:p-7 rounded-3xl border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-900 shadow-2xl"
+          >
             <div className="flex flex-col items-center text-center gap-4 py-1">
               {/* Type Icon Badge */}
               <div
@@ -1552,6 +1609,7 @@ function CheckoutPage() {
               <div className="w-full flex flex-col gap-2 pt-2">
                 <button
                   type="button"
+                  autoFocus
                   onClick={() => {
                     if (checkoutModal.onPrimary) {
                       checkoutModal.onPrimary();
