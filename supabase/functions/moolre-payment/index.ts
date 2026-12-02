@@ -319,9 +319,6 @@ Deno.serve(async (req: Request) => {
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
-        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-      );
-    }
 
     // ── Record pending payment ─────────────────────────────────────────────────
     const { data: existingPayment } = await supabaseAdmin

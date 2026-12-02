@@ -341,6 +341,67 @@ function CheckoutPage() {
 
   const [isCheckingStatus, setIsCheckingStatus] = useState(false);
 
+  // ── Authenticated Edge Function caller with automatic session refresh ──────
+  const invokeMoolrePayment = useCallback(async (payload: Record<string, unknown>) => {
+    const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+    const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+
+    const getFreshToken = async (forceRefresh = false): Promise<string | null> => {
+      if (!forceRefresh) {
+        const { data: { session } } = await supabase.auth.getSession();
+        const isExpiringSoon =
+          session?.expires_at ? session.expires_at * 1000 < Date.now() + 60_000 : false;
+        if (session?.access_token && !isExpiringSoon) {
+          return session.access_token;
+        }
+      }
+      const { data: refreshed, error: refreshErr } = await supabase.auth.refreshSession();
+      if (refreshErr || !refreshed.session?.access_token) {
+        return null;
+      }
+      return refreshed.session.access_token;
+    };
+
+    const callEdge = async (token: string) =>
+      fetch(`${supabaseUrl}/functions/v1/moolre-payment`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${token}`,
+          ...(supabaseAnonKey ? { apikey: supabaseAnonKey } : {}),
+        },
+        body: JSON.stringify(payload),
+      });
+
+    let token = await getFreshToken(false);
+    if (!token) {
+      const err: any = new Error("Your login session has expired. Please log in again to complete payment.");
+      err.code = "SESSION_EXPIRED";
+      throw err;
+    }
+
+    let res = await callEdge(token);
+
+    // If token was rejected (e.g. rotated/revoked on server), refresh once and retry
+    if (res.status === 401) {
+      token = await getFreshToken(true);
+      if (!token) {
+        const err: any = new Error("Your login session has expired. Please log in again to complete payment.");
+        err.code = "SESSION_EXPIRED";
+        throw err;
+      }
+      res = await callEdge(token);
+    }
+
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      const err: any = new Error("Your login session has expired. Please log in again to complete payment.");
+      err.code = "SESSION_EXPIRED";
+      throw err;
+    }
+    return { res, data };
+  }, []);
+
   // ── Active status checker function ──────────────────────────────────────────
   const checkPaymentStatus = useCallback(async (manual = false) => {
     if (!activeRef) return false;
@@ -387,57 +448,53 @@ function CheckoutPage() {
       }
 
       // 2. Active status check against Moolre API via Edge Function
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session) {
-        const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-        const res = await fetch(`${supabaseUrl}/functions/v1/moolre-payment`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Authorization": `Bearer ${session.access_token}`,
-          },
-          body: JSON.stringify({
-            action: "check_status",
-            reference: activeRef,
-          }),
+      const { data } = await invokeMoolrePayment({
+        action: "check_status",
+        reference: activeRef,
+      });
+      if (data?.approved) {
+        showModal({
+          type: "success",
+          title: "Payment Confirmed!",
+          message: `Your payment was verified successfully. Access to ${pkg?.name || "your VIP package"} has been unlocked.`,
+          primaryLabel: "Go to Dashboard",
+          onPrimary: () => navigate({ to: "/dashboard" }),
         });
-
-        const data = await res.json();
-        if (data?.approved) {
-          showModal({
-            type: "success",
-            title: "Payment Confirmed!",
-            message: `Your payment was verified successfully. Access to ${pkg?.name || "your VIP package"} has been unlocked.`,
-            primaryLabel: "Go to Dashboard",
-            onPrimary: () => navigate({ to: "/dashboard" }),
-          });
-          setSuccess(true);
-          if (manual) setIsCheckingStatus(false);
-          return true;
-        } else if (manual) {
-          showModal({
-            type: "pending",
-            title: "Payment Awaiting Authorization",
-            message: "We haven't received your PIN authorization from the network yet. If you just approved on your phone, please wait a few seconds and check again.",
-            tip: moolreChannel === 13
-              ? "Tip for MTN: Dial *170# -> 6. My Wallet -> 3. My Approvals to authorize if the popup prompt was missed."
-              : moolreChannel === 6
-                ? "Tip for Telecel: Dial *110# -> Pending Approvals to authorize."
-                : "Tip for AT Money: Dial *110# to approve pending transactions.",
-            primaryLabel: "Check Status Again",
-            onPrimary: () => checkPaymentStatus(true),
-            secondaryLabel: "Wait on This Screen",
-          });
-        }
+        setSuccess(true);
+        if (manual) setIsCheckingStatus(false);
+        return true;
+      } else if (manual) {
+        showModal({
+          type: "pending",
+          title: "Payment Awaiting Authorization",
+          message: "We haven't received your PIN authorization from the network yet. If you just approved on your phone, please wait a few seconds and check again.",
+          tip: moolreChannel === 13
+            ? "Tip for MTN: Dial *170# -> 6. My Wallet -> 3. My Approvals to authorize if the popup prompt was missed."
+            : moolreChannel === 6
+              ? "Tip for Telecel: Dial *110# -> Pending Approvals to authorize."
+              : "Tip for AT Money: Dial *110# to approve pending transactions.",
+          primaryLabel: "Check Status Again",
+          onPrimary: () => checkPaymentStatus(true),
+          secondaryLabel: "Wait on This Screen",
+        });
       }
     } catch (err: any) {
       if (manual) {
         showModal({
           type: "error",
-          title: "Unable to Check Status",
-          message: "Could not reach the payment verification server. Please verify your connection and try again.",
-          primaryLabel: "Try Again",
-          onPrimary: () => checkPaymentStatus(true),
+          title: err?.code === "SESSION_EXPIRED" ? "Session Expired" : "Unable to Check Status",
+          message:
+            err?.code === "SESSION_EXPIRED"
+              ? "Your login session has expired. Please log in again to check your payment status."
+              : "Could not reach the payment verification server. Please verify your connection and try again.",
+          primaryLabel: err?.code === "SESSION_EXPIRED" ? "Log In Again" : "Try Again",
+          onPrimary:
+            err?.code === "SESSION_EXPIRED"
+              ? async () => {
+                  await supabase.auth.signOut();
+                  navigate({ to: "/login" });
+                }
+              : () => checkPaymentStatus(true),
         });
       }
     } finally {
@@ -445,7 +502,7 @@ function CheckoutPage() {
     }
 
     return false;
-  }, [activeRef, moolreChannel, pkg?.name, navigate, showModal]);
+  }, [activeRef, moolreChannel, pkg?.name, navigate, showModal, invokeMoolrePayment]);
 
   // ── Polling for automated payment approval ─────────────────────────────────
   useEffect(() => {
@@ -508,25 +565,13 @@ function CheckoutPage() {
       }
 
       setIsWaitingPrompt(true);
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) throw new Error("Authentication expired. Please log in again.");
-
-      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-      const res = await fetch(`${supabaseUrl}/functions/v1/moolre-payment`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${session.access_token}`,
-        },
-        body: JSON.stringify({
-          packageId: pkg.id,
-          amount: priceGHS,
-          payerPhone: moolrePhone.trim(),
-          networkChannel: moolreChannel,
-        }),
+      const { res, data } = await invokeMoolrePayment({
+        packageId: pkg.id,
+        amount: priceGHS,
+        payerPhone: moolrePhone.trim(),
+        networkChannel: moolreChannel,
       });
 
-      const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || "Failed to trigger USSD payment prompt.");
       }
@@ -563,11 +608,20 @@ function CheckoutPage() {
     },
     onError: (err: any) => {
       setIsWaitingPrompt(false);
+      const isSessionExpired =
+        err?.code === "SESSION_EXPIRED" ||
+        String(err?.message || "").toLowerCase().includes("session");
       showModal({
         type: "error",
-        title: "Could Not Send Prompt",
+        title: isSessionExpired ? "Session Expired" : "Could Not Send Prompt",
         message: err.message || "Could not trigger Mobile Money prompt. Please check your phone number and try again.",
-        primaryLabel: "Review Details",
+        primaryLabel: isSessionExpired ? "Log In Again" : "Review Details",
+        onPrimary: isSessionExpired
+          ? async () => {
+              await supabase.auth.signOut();
+              navigate({ to: "/login" });
+            }
+          : undefined,
       });
     },
   });
@@ -580,27 +634,15 @@ function CheckoutPage() {
       if (!pkg) throw new Error("Package not found.");
       if (!code) throw new Error("Please enter the verification code.");
 
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) throw new Error("Authentication expired. Please log in again.");
-
-      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-      const res = await fetch(`${supabaseUrl}/functions/v1/moolre-payment`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${session.access_token}`,
-        },
-        body: JSON.stringify({
-          packageId: pkg.id,
-          amount: priceGHS,
-          payerPhone: moolrePhone.trim(),
-          networkChannel: moolreChannel,
-          otpCode: code,
-          reference: activeRef,
-        }),
+      const { res, data } = await invokeMoolrePayment({
+        packageId: pkg.id,
+        amount: priceGHS,
+        payerPhone: moolrePhone.trim(),
+        networkChannel: moolreChannel,
+        otpCode: code,
+        reference: activeRef,
       });
 
-      const data = await res.json();
       if (!res.ok) {
         throw new Error(data.error || "Verification failed. Please check the code.");
       }
@@ -624,11 +666,20 @@ function CheckoutPage() {
       });
     },
     onError: (err: any) => {
+      const isSessionExpired =
+        err?.code === "SESSION_EXPIRED" ||
+        String(err?.message || "").toLowerCase().includes("session");
       showModal({
         type: "error",
-        title: "Verification Failed",
+        title: isSessionExpired ? "Session Expired" : "Verification Failed",
         message: err.message || "Invalid verification code. Please check your SMS and try again.",
-        primaryLabel: "Try Again",
+        primaryLabel: isSessionExpired ? "Log In Again" : "Try Again",
+        onPrimary: isSessionExpired
+          ? async () => {
+              await supabase.auth.signOut();
+              navigate({ to: "/login" });
+            }
+          : undefined,
       });
     },
   });
