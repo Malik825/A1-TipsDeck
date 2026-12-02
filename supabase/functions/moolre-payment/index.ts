@@ -1,4 +1,4 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "npm:@supabase/supabase-js@2";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -291,24 +291,44 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    // ── Moolre success check ───────────────────────────────────────────────────
-    // TP17 = Phone verified & USSD prompt dispatched
-    // TP13 = External ref already registered on Moolre (transaction already initiated)
-    const isAlreadyInitiated =
-      moolreData?.code === "TP13" ||
-      (typeof moolreData?.message === "string" && moolreData.message.toLowerCase().includes("must be unique"));
+    // ── OTP Verified (TP17) -> Dispatch actual USSD PIN prompt (TR099) ────────
+    // Moolre's TP17 ONLY verifies the phone OTP — it does NOT push the MoMo PIN
+    // prompt yet. A follow-up call WITHOUT otpcode is required to trigger TR099.
+    let finalTxRef = txReference;
+    if (moolreData?.code === OTP_VERIFIED_CODE || moolreData?.code === "TP17") {
+      console.log("OTP verified (TP17) — triggering USSD PIN prompt...");
+      moolreData = await callMoolre({
+        ...baseRequestBody,
+        externalref: finalTxRef,
+      });
 
+      // If Moolre rejects the reused externalref with TP13, retry once with a fresh unique ref
+      const isDuplicateRef =
+        moolreData?.code === "TP13" ||
+        (typeof moolreData?.message === "string" &&
+          moolreData.message.toLowerCase().includes("must be unique"));
+
+      if (isDuplicateRef) {
+        finalTxRef = `moolre_${packageId}_${cleanUserId}_${Date.now()}`;
+        console.log(`TP13 after TP17 — retrying USSD prompt with fresh ref=${finalTxRef}`);
+        moolreData = await callMoolre({
+          ...baseRequestBody,
+          externalref: finalTxRef,
+        });
+      }
+    }
+
+    // ── Moolre success check ───────────────────────────────────────────────────
+    // TR099 / TR00 / status === 1 = USSD PIN prompt dispatched to payer's phone
     const moolreOk =
-      moolreData.status === 1 ||
-      moolreData.status === "1" ||
-      moolreData.code === OTP_VERIFIED_CODE ||
-      moolreData.code === "TP17" ||
-      SUCCESS_CODES.includes(moolreData.code) ||
-      isAlreadyInitiated;
+      moolreData?.status === 1 ||
+      moolreData?.status === "1" ||
+      moolreData?.code === "TR099" ||
+      moolreData?.code === "TR00";
 
     if (!moolreOk) {
       console.error("Moolre API error response:", JSON.stringify(moolreData));
-      const errMsg = moolreData.message
+      const errMsg = moolreData?.message
         ? `Moolre [${moolreData.code || 'ERR'}]: ${moolreData.message}`
         : "Could not trigger USSD prompt. Please check your phone number and try again.";
       return new Response(
@@ -324,7 +344,7 @@ Deno.serve(async (req: Request) => {
     const { data: existingPayment } = await supabaseAdmin
       .from("manual_payments")
       .select("id")
-      .eq("reference_code", txReference)
+      .eq("reference_code", finalTxRef)
       .maybeSingle();
 
     if (!existingPayment) {
@@ -334,7 +354,7 @@ Deno.serve(async (req: Request) => {
         amount: Number(amount),
         sender_name: user.user_metadata?.full_name || "MoMo Customer",
         sender_phone: cleanPhone,
-        reference_code: txReference,
+        reference_code: finalTxRef,
         transaction_id: typeof moolreData?.data === "string" ? moolreData.data : (moolreData?.data?.transaction_id || null),
         network: `🇬🇭 Moolre MoMo (${channelId === 13 ? "MTN" : channelId === 6 ? "Telecel" : "AT"})`,
         proof_url: null,
@@ -345,7 +365,7 @@ Deno.serve(async (req: Request) => {
     return new Response(
       JSON.stringify({
         success: true,
-        reference: txReference,
+        reference: finalTxRef,
         moolreData,
         message: "USSD payment prompt sent to your phone! Please enter your MoMo PIN to authorize.",
       }),
