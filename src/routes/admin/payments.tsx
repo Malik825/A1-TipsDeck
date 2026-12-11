@@ -611,11 +611,11 @@ function AdminPaymentsPage() {
     // 1. Official Moolre Gateway Network ID (starts with 9375) or moolre_verified
     if (tx.startsWith("9375") || tx.includes("moolre")) return true;
 
-    // 2. Or reference_code starts with moolre_ AND has a valid transaction ID from Moolre
-    if (ref.startsWith("moolre_") && tx && !tx.startsWith("test_")) return true;
+    // 2. Or reference_code starts with moolre_ (not test)
+    if (ref.startsWith("moolre_") && !tx.startsWith("test_")) return true;
 
-    // 3. Or network specifically specifies Moolre MoMo with gateway confirmation
-    if (net.includes("moolre") && (tx.startsWith("9375") || !tx.startsWith("test_"))) return true;
+    // 3. Or network specifically specifies Moolre MoMo (not sandbox/test)
+    if (net.includes("moolre") && !net.includes("sandbox") && !tx.startsWith("test_")) return true;
 
     return false;
   };
@@ -630,13 +630,12 @@ function AdminPaymentsPage() {
     const net = (p.network || "").toLowerCase();
     const ref = (p.reference_code || "").toLowerCase();
     return (
+      ref.startsWith("ng-") ||
       net.includes("nigeria") ||
       net.includes("moniepoint") ||
       net.includes("🇳🇬") ||
-      ref.startsWith("momo-") === false && net.includes("ngn") ||
-      // Nigerian bank slip deposits tend to have amounts ≥ 500 (NGN equivalent values)
-      net.includes("bank transfer") && !net.includes("ghana") ||
-      // If the network field explicitly carries a Nigerian flag or Moniepoint
+      (ref.startsWith("momo-") === false && net.includes("ngn")) ||
+      (net.includes("bank transfer") && !net.includes("ghana")) ||
       net.includes("ngn")
     );
   };
@@ -660,6 +659,47 @@ function AdminPaymentsPage() {
   const manualApprovedPayments = manualPayments.filter((p: any) => p.status === "approved");
   const manualRevenue = manualApprovedPayments.reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0);
   const manualPendingCount = manualPayments.filter((p: any) => p.status === "pending").length;
+
+  const syncMoolreMutation = useMutation({
+    mutationFn: async () => {
+      let { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        const refreshed = await supabase.auth.refreshSession();
+        session = refreshed.data.session;
+      }
+      if (!session?.access_token) throw new Error("Session expired. Please log in again.");
+
+      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+      const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+      const res = await fetch(`${supabaseUrl}/functions/v1/moolre-payment`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${session.access_token}`,
+          ...(supabaseAnonKey ? { apikey: supabaseAnonKey } : {}),
+        },
+        body: JSON.stringify({ action: "sync_pending" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to sync with Moolre");
+      return data as { checkedCount: number; syncedCount: number; recoveredAmount: number; failedCount: number };
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["admin_manual_payments"] });
+      queryClient.invalidateQueries({ queryKey: ["all_user_tickets"] });
+      queryClient.invalidateQueries({ queryKey: ["admin_pending_payments_count"] });
+      if (data.syncedCount > 0) {
+        toast.success(
+          `Synced ${data.syncedCount} paid Moolre transaction${data.syncedCount > 1 ? "s" : ""} (+GH₵ ${Number(data.recoveredAmount || 0).toFixed(2)})!`
+        );
+      } else {
+        toast.info(`Checked ${data.checkedCount} pending Moolre record${data.checkedCount === 1 ? "" : "s"} — all already up to date.`);
+      }
+    },
+    onError: (err: any) => {
+      toast.error(err?.message || "Could not sync with Moolre");
+    },
+  });
 
   // Recovery Stats
   const totalRecoveryCount = recoveryRequests.length;
@@ -1329,6 +1369,16 @@ function AdminPaymentsPage() {
 
               {/* Status Tabs + Search */}
               <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => syncMoolreMutation.mutate()}
+                  disabled={syncMoolreMutation.isPending}
+                  title="Check all pending Moolre payments against Moolre API and approve paid ones"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500/15 hover:bg-amber-500/25 text-amber-600 dark:text-amber-400 border border-amber-500/30 transition-all cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw size={12} className={syncMoolreMutation.isPending ? "animate-spin" : ""} />
+                  {syncMoolreMutation.isPending ? "Syncing…" : "Sync Moolre"}
+                </button>
                 <div className="flex gap-1 bg-background p-0.5 rounded-lg border border-border">
                   {(["all", "approved", "pending", "rejected"] as const).map((tab) => (
                     <button
