@@ -141,9 +141,32 @@ function AdminDashboardIndex() {
   const moolreRevenueNGN = Math.ceil(moolreRevenue * 115);
   const moolreCount = moolreApprovedPayments.length;
 
-  // Archived Legacy Manual Revenue
+  // Identify Nigerian bank transfer payments (Moniepoint / NGN / NG- / 🇳🇬)
+  const isNigerianPayment = (p: any) => {
+    if (!p || isMoolre(p)) return false;
+    const net = (p.network || "").toLowerCase();
+    const ref = (p.reference_code || "").toLowerCase();
+    return (
+      ref.startsWith("ng-") ||
+      net.includes("nigeria") ||
+      net.includes("moniepoint") ||
+      net.includes("🇳🇬") ||
+      net.includes("ngn") ||
+      (net.includes("bank transfer") && !net.includes("ghana"))
+    );
+  };
+
+  // Nigeria Verified Revenue (Approved Moniepoint Bank Transfers)
+  const nigeriaApprovedPayments = (manualPayments as any[]).filter(
+    (p) => isNigerianPayment(p) && p.status === "approved"
+  );
+  const nigeriaRevenueNGN = nigeriaApprovedPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+  const nigeriaRevenueGHS = nigeriaRevenueNGN / 115;
+  const nigeriaCount = nigeriaApprovedPayments.length;
+
+  // Archived Legacy Ghana Manual Revenue (excluding Moolre & Nigeria)
   const legacyManualApproved = (manualPayments as any[]).filter(
-    (p) => !isMoolre(p) && p.status === "approved"
+    (p) => !isMoolre(p) && !isNigerianPayment(p) && p.status === "approved"
   );
   const archivedManualRevenue = legacyManualApproved.reduce((sum, p) => sum + Number(p.amount || 0), 0);
 
@@ -158,7 +181,7 @@ function AdminDashboardIndex() {
   const stats = [
     { label: "Registered Users", value: totalUsers.toString(), icon: Users, color: "#3b82f6" },
     {
-      label: "Moolre Verified Revenue",
+      label: "Ghana Moolre Revenue",
       value: `GH₵ ${moolreRevenue.toFixed(2)}`,
       subValue: (
         <div>
@@ -167,13 +190,24 @@ function AdminDashboardIndex() {
           </span>
           {archivedManualRevenue > 0 && (
             <div style={{ color: "var(--muted-foreground)", fontSize: "11px", marginTop: "3px", fontWeight: 500 }}>
-              📦 Archived manual: GH₵ {archivedManualRevenue.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+              📦 Legacy GH manual: GH₵ {archivedManualRevenue.toLocaleString(undefined, { minimumFractionDigits: 2 })}
             </div>
           )}
         </div>
       ),
       icon: CreditCard,
       color: "#10b981",
+    },
+    {
+      label: "Nigeria Bank Revenue",
+      value: `₦${nigeriaRevenueNGN.toLocaleString()}`,
+      subValue: (
+        <span style={{ color: "#a855f7", fontSize: "13px", fontWeight: 700 }}>
+          ≈ GH₵ {nigeriaRevenueGHS.toFixed(2)} ({nigeriaCount} paid)
+        </span>
+      ),
+      icon: Zap,
+      color: "#a855f7",
     },
     { label: "Active Predictions", value: activeGamesCount.toString(), icon: Gamepad2, color: "#f59e0b" },
     { label: "Total VIP Subs", value: totalSubs.toString(), icon: Crown, color: "#8b5cf6" },
