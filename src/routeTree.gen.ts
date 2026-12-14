@@ -22,6 +22,7 @@ import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as RefundRouteImport } from './routes/refund'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as SubscriptionsRouteImport } from './routes/subscriptions'
+import { Route as SuperAdminRouteImport } from './routes/super-admin'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as VipRouteImport } from './routes/vip'
 import { Route as WelcomeRouteImport } from './routes/welcome'
@@ -99,6 +100,11 @@ const SubscriptionsRoute = SubscriptionsRouteImport.update({
   path: '/subscriptions',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SuperAdminRoute = SuperAdminRouteImport.update({
+  id: '/super-admin',
+  path: '/super-admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const TermsRoute = TermsRouteImport.update({
   id: '/terms',
   path: '/terms',
@@ -169,6 +175,7 @@ export interface FileRoutesByFullPath {
   '/refund': typeof RefundRoute
   '/register': typeof RegisterRoute
   '/subscriptions': typeof SubscriptionsRoute
+  '/super-admin': typeof SuperAdminRoute
   '/terms': typeof TermsRoute
   '/vip': typeof VipRoute
   '/welcome': typeof WelcomeRoute
@@ -194,6 +201,7 @@ export interface FileRoutesByTo {
   '/refund': typeof RefundRoute
   '/register': typeof RegisterRoute
   '/subscriptions': typeof SubscriptionsRoute
+  '/super-admin': typeof SuperAdminRoute
   '/terms': typeof TermsRoute
   '/vip': typeof VipRoute
   '/welcome': typeof WelcomeRoute
@@ -221,6 +229,7 @@ export interface FileRoutesById {
   '/refund': typeof RefundRoute
   '/register': typeof RegisterRoute
   '/subscriptions': typeof SubscriptionsRoute
+  '/super-admin': typeof SuperAdminRoute
   '/terms': typeof TermsRoute
   '/vip': typeof VipRoute
   '/welcome': typeof WelcomeRoute
@@ -249,6 +258,7 @@ export interface FileRouteTypes {
     | '/refund'
     | '/register'
     | '/subscriptions'
+    | '/super-admin'
     | '/terms'
     | '/vip'
     | '/welcome'
@@ -274,6 +284,7 @@ export interface FileRouteTypes {
     | '/refund'
     | '/register'
     | '/subscriptions'
+    | '/super-admin'
     | '/terms'
     | '/vip'
     | '/welcome'
@@ -300,6 +311,7 @@ export interface FileRouteTypes {
     | '/refund'
     | '/register'
     | '/subscriptions'
+    | '/super-admin'
     | '/terms'
     | '/vip'
     | '/welcome'
@@ -327,6 +339,7 @@ export interface RootRouteChildren {
   RefundRoute: typeof RefundRoute
   RegisterRoute: typeof RegisterRoute
   SubscriptionsRoute: typeof SubscriptionsRoute
+  SuperAdminRoute: typeof SuperAdminRoute
   TermsRoute: typeof TermsRoute
   VipRoute: typeof VipRoute
   WelcomeRoute: typeof WelcomeRoute
@@ -423,6 +436,13 @@ declare module '@tanstack/react-router' {
       path: '/subscriptions'
       fullPath: '/subscriptions'
       preLoaderRoute: typeof SubscriptionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/super-admin': {
+      id: '/super-admin'
+      path: '/super-admin'
+      fullPath: '/super-admin'
+      preLoaderRoute: typeof SuperAdminRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/terms': {
@@ -543,6 +563,7 @@ const rootRouteChildren: RootRouteChildren = {
   RefundRoute: RefundRoute,
   RegisterRoute: RegisterRoute,
   SubscriptionsRoute: SubscriptionsRoute,
+  SuperAdminRoute: SuperAdminRoute,
   TermsRoute: TermsRoute,
   VipRoute: VipRoute,
   WelcomeRoute: WelcomeRoute,

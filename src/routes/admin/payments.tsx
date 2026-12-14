@@ -123,7 +123,24 @@ function AdminPaymentsPage() {
   }, [country, tab]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "approved" | "rejected">("all");
+  const [dateFilterMode, setDateFilterMode] = useState<"all" | "7d" | "month" | "custom">("all");
+  const [selectedMonth, setSelectedMonth] = useState<string>(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  });
+  const [customStartDate, setCustomStartDate] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 7);
+    return d.toISOString().slice(0, 10);
+  });
+  const [customEndDate, setCustomEndDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [paymentsPage, setPaymentsPage] = useState(1);
+  const [paymentsPageSize, setPaymentsPageSize] = useState(20);
   const [showManualArchive, setShowManualArchive] = useState(false);
+
+  useEffect(() => {
+    setPaymentsPage(1);
+  }, [countryView, statusFilter, search, dateFilterMode, selectedMonth, customStartDate, customEndDate, paymentsPageSize]);
   const [recoverySearch, setRecoverySearch] = useState("");
   const [recoveryStatusFilter, setRecoveryStatusFilter] = useState<"all" | "pending" | "approved" | "rejected">("pending");
   const [subSearch, setSubSearch] = useState("");
@@ -646,19 +663,115 @@ function AdminPaymentsPage() {
 
   const nigerianPendingCount = nigerianPayments.filter((p: any) => p.status === "pending").length;
 
-  // Moolre Automated Stats (Live Production Gateway)
-  const moolreApprovedPayments = moolrePayments.filter((p: any) => p.status === "approved");
+  // Date range matcher (All Time / Last 7 Days / Specific Month / Custom Range)
+  const matchesDateFilter = (dateStr?: string | null): boolean => {
+    if (dateFilterMode === "all") return true;
+    if (!dateStr) return false;
+    const d = new Date(dateStr);
+    if (isNaN(d.getTime())) return false;
+
+    if (dateFilterMode === "7d") {
+      const cutoff = new Date();
+      cutoff.setHours(0, 0, 0, 0);
+      cutoff.setDate(cutoff.getDate() - 6); // Today + past 6 days = 7 days
+      return d.getTime() >= cutoff.getTime();
+    }
+
+    if (dateFilterMode === "month") {
+      if (!selectedMonth) return true;
+      const [yStr, mStr] = selectedMonth.split("-");
+      const y = Number(yStr);
+      const m = Number(mStr);
+      if (!y || !m) return true;
+      return d.getFullYear() === y && d.getMonth() === m - 1;
+    }
+
+    if (dateFilterMode === "custom") {
+      if (customStartDate) {
+        const start = new Date(`${customStartDate}T00:00:00`);
+        if (!isNaN(start.getTime()) && d.getTime() < start.getTime()) return false;
+      }
+      if (customEndDate) {
+        const end = new Date(`${customEndDate}T23:59:59.999`);
+        if (!isNaN(end.getTime()) && d.getTime() > end.getTime()) return false;
+      }
+      return true;
+    }
+
+    return true;
+  };
+
+  const activeDateLabel = (() => {
+    if (dateFilterMode === "all") return "All Time";
+    if (dateFilterMode === "7d") return "Last 7 Days";
+    if (dateFilterMode === "month" && selectedMonth) {
+      const [yStr, mStr] = selectedMonth.split("-");
+      const d = new Date(Number(yStr), Number(mStr) - 1, 1);
+      return isNaN(d.getTime()) ? selectedMonth : d.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
+    }
+    if (dateFilterMode === "custom") {
+      const fmt = (s: string) => {
+        const d = new Date(`${s}T00:00:00`);
+        return isNaN(d.getTime()) ? s : d.toLocaleDateString("en-GB", { day: "2-digit", month: "short" });
+      };
+      if (customStartDate && customEndDate) return `${fmt(customStartDate)} – ${fmt(customEndDate)}`;
+      if (customStartDate) return `From ${fmt(customStartDate)}`;
+      if (customEndDate) return `Until ${fmt(customEndDate)}`;
+      return "Custom Range";
+    }
+    return "All Time";
+  })();
+
+  // Build selectable list of months (past 12 months + any month present in payments)
+  const availableMonths = (() => {
+    const monthKeys = new Set<string>();
+    const now = new Date();
+    for (let i = 0; i < 12; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      monthKeys.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
+    }
+    for (const p of payments as any[]) {
+      if (!p?.created_at) continue;
+      const d = new Date(p.created_at);
+      if (!isNaN(d.getTime())) {
+        monthKeys.add(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
+      }
+    }
+    return Array.from(monthKeys)
+      .sort((a, b) => b.localeCompare(a))
+      .map((key) => {
+        const [yStr, mStr] = key.split("-");
+        const d = new Date(Number(yStr), Number(mStr) - 1, 1);
+        return {
+          key,
+          label: d.toLocaleDateString("en-GB", { month: "long", year: "numeric" }),
+        };
+      });
+  })();
+
+  const dateFilteredMoolre = moolrePayments.filter((p: any) => matchesDateFilter(p.created_at));
+  const dateFilteredManual = manualPayments.filter((p: any) => matchesDateFilter(p.created_at));
+  const dateFilteredNigeria = nigerianPayments.filter((p: any) => matchesDateFilter(p.created_at));
+
+  // Moolre Automated Stats (reflects active date range)
+  const moolreApprovedPayments = dateFilteredMoolre.filter((p: any) => p.status === "approved");
   const moolreRevenue = moolreApprovedPayments.reduce((sum: number, p: any) => {
     const amt = Number(p.amount || 0);
     return sum + (amt < 5000 ? amt : 0);
   }, 0);
   const moolreCount = moolreApprovedPayments.length;
-  const moolrePendingCount = moolrePayments.filter((p: any) => p.status === "pending").length;
+  const moolrePendingCount = dateFilteredMoolre.filter((p: any) => p.status === "pending").length;
+
+  // Nigeria Stats (reflects active date range)
+  const nigerianPeriodPendingCount = dateFilteredNigeria.filter((p: any) => p.status === "pending").length;
+  const nigerianApprovedList = dateFilteredNigeria.filter((p: any) => p.status === "approved");
+  const nigerianApprovedCount = nigerianApprovedList.length;
+  const nigerianRevenueNGN = nigerianApprovedList.reduce((s: number, p: any) => s + Number(p.amount || 0), 0);
 
   // Legacy Manual Stats (Archived)
-  const manualApprovedPayments = manualPayments.filter((p: any) => p.status === "approved");
+  const manualApprovedPayments = dateFilteredManual.filter((p: any) => p.status === "approved");
   const manualRevenue = manualApprovedPayments.reduce((sum: number, p: any) => sum + Number(p.amount || 0), 0);
-  const manualPendingCount = manualPayments.filter((p: any) => p.status === "pending").length;
+  const manualPendingCount = dateFilteredManual.filter((p: any) => p.status === "pending").length;
 
   const syncMoolreMutation = useMutation({
     mutationFn: async () => {
@@ -726,7 +839,7 @@ function AdminPaymentsPage() {
   });
 
   // Moolre Automated Filtering
-  const filteredMoolrePayments = moolrePayments.filter((p: any) => {
+  const filteredMoolrePayments = dateFilteredMoolre.filter((p: any) => {
     if (statusFilter !== "all" && p.status !== statusFilter) return false;
     if (!search.trim()) return true;
 
@@ -747,7 +860,7 @@ function AdminPaymentsPage() {
   });
 
   // Manual Transfer Archive Filtering
-  const filteredManualPayments = manualPayments.filter((p: any) => {
+  const filteredManualPayments = dateFilteredManual.filter((p: any) => {
     if (statusFilter !== "all" && p.status !== statusFilter) return false;
     if (!search.trim()) return true;
 
@@ -767,8 +880,8 @@ function AdminPaymentsPage() {
     );
   });
 
-  // Nigeria-specific filtered list (uses same statusFilter + search)
-  const filteredNigerianPayments = nigerianPayments.filter((p: any) => {
+  // Nigeria-specific filtered list (uses same dateFilter + statusFilter + search)
+  const filteredNigerianPayments = dateFilteredNigeria.filter((p: any) => {
     if (statusFilter !== "all" && p.status !== statusFilter) return false;
     if (!search.trim()) return true;
 
@@ -787,6 +900,21 @@ function AdminPaymentsPage() {
       (userProfile?.username || "").toLowerCase().includes(term)
     );
   });
+
+  // Pagination slices for Ghana Moolre & Nigeria tables
+  const moolreTotalPages = Math.max(1, Math.ceil(filteredMoolrePayments.length / paymentsPageSize));
+  const safeMoolrePage = Math.min(paymentsPage, moolreTotalPages);
+  const paginatedMoolrePayments = filteredMoolrePayments.slice(
+    (safeMoolrePage - 1) * paymentsPageSize,
+    safeMoolrePage * paymentsPageSize
+  );
+
+  const nigeriaTotalPages = Math.max(1, Math.ceil(filteredNigerianPayments.length / paymentsPageSize));
+  const safeNigeriaPage = Math.min(paymentsPage, nigeriaTotalPages);
+  const paginatedNigerianPayments = filteredNigerianPayments.slice(
+    (safeNigeriaPage - 1) * paymentsPageSize,
+    safeNigeriaPage * paymentsPageSize
+  );
 
   const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.checked) {
@@ -896,37 +1024,133 @@ function AdminPaymentsPage() {
 
       {activeMainTab === "payments" && (
         <>
-          {/* ── Country Switcher ── */}
-          <div className="flex items-center gap-2 p-1 bg-section/40 border border-border rounded-xl self-start w-fit">
-            <button
-              type="button"
-              onClick={() => handleCountryViewChange("ghana")}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg font-bold text-xs transition-all cursor-pointer border-none ${
-                countryView === "ghana"
-                  ? "bg-amber-500 text-black shadow-xs font-black"
-                  : "text-muted-foreground hover:text-foreground hover:bg-card bg-transparent"
-              }`}
-            >
-              <span>🇬🇭</span> Ghana
-              <span className="opacity-70 font-normal">(Moolre)</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleCountryViewChange("nigeria")}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg font-bold text-xs transition-all cursor-pointer border-none ${
-                countryView === "nigeria"
-                  ? "bg-purple-600 text-white shadow-xs font-black"
-                  : "text-muted-foreground hover:text-foreground hover:bg-card bg-transparent"
-              }`}
-            >
-              <span>🇳🇬</span> Nigeria
-              <span className="opacity-70 font-normal">(Manual Bank)</span>
-              {nigerianPendingCount > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-white text-purple-700 font-extrabold animate-pulse">
-                  {nigerianPendingCount}
-                </span>
+          {/* ── Country Switcher + Date Range Filter Bar ── */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 p-1 bg-section/40 border border-border rounded-xl self-start w-fit">
+              <button
+                type="button"
+                onClick={() => handleCountryViewChange("ghana")}
+                className={`flex items-center gap-2 px-4 py-2 rounded-lg font-bold text-xs transition-all cursor-pointer border-none ${
+                  countryView === "ghana"
+                    ? "bg-amber-500 text-black shadow-xs font-black"
+                    : "text-muted-foreground hover:text-foreground hover:bg-card bg-transparent"
+                }`}
+              >
+                <span>🇬🇭</span> Ghana
+                <span className="opacity-70 font-normal">(Moolre)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCountryViewChange("nigeria")}
+                className={`flex items-center gap-2 px-4 py-2 rounded-lg font-bold text-xs transition-all cursor-pointer border-none ${
+                  countryView === "nigeria"
+                    ? "bg-purple-600 text-white shadow-xs font-black"
+                    : "text-muted-foreground hover:text-foreground hover:bg-card bg-transparent"
+                }`}
+              >
+                <span>🇳🇬</span> Nigeria
+                <span className="opacity-70 font-normal">(Manual Bank)</span>
+                {nigerianPendingCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-white text-purple-700 font-extrabold animate-pulse">
+                    {nigerianPendingCount}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {/* Date Filter Dropdown */}
+            <div className="flex flex-wrap items-center gap-2">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    type="button"
+                    className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-bold transition-all cursor-pointer shadow-xs ${
+                      dateFilterMode !== "all"
+                        ? "bg-foreground text-background border-foreground"
+                        : "bg-card text-foreground border-border hover:bg-section"
+                    }`}
+                  >
+                    <Calendar size={13} />
+                    <span>{activeDateLabel}</span>
+                    <ChevronDown size={13} className="opacity-70" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-56 max-h-80 overflow-y-auto">
+                  <DropdownMenuItem
+                    onClick={() => setDateFilterMode("all")}
+                    className="flex items-center justify-between cursor-pointer text-xs font-semibold"
+                  >
+                    <span>All Time</span>
+                    {dateFilterMode === "all" && <Check size={13} className="text-primary" />}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => setDateFilterMode("7d")}
+                    className="flex items-center justify-between cursor-pointer text-xs font-semibold"
+                  >
+                    <span>Last 7 Days</span>
+                    {dateFilterMode === "7d" && <Check size={13} className="text-primary" />}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => setDateFilterMode("custom")}
+                    className="flex items-center justify-between cursor-pointer text-xs font-semibold"
+                  >
+                    <span>Custom Date Range</span>
+                    {dateFilterMode === "custom" && <Check size={13} className="text-primary" />}
+                  </DropdownMenuItem>
+
+                  <DropdownMenuSeparator />
+                  <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                    Select Month
+                  </div>
+                  {availableMonths.map((m) => (
+                    <DropdownMenuItem
+                      key={m.key}
+                      onClick={() => {
+                        setSelectedMonth(m.key);
+                        setDateFilterMode("month");
+                      }}
+                      className="flex items-center justify-between cursor-pointer text-xs font-semibold"
+                    >
+                      <span>{m.label}</span>
+                      {dateFilterMode === "month" && selectedMonth === m.key && (
+                        <Check size={13} className="text-primary" />
+                      )}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              {dateFilterMode === "custom" && (
+                <div className="flex flex-wrap items-center gap-1.5 bg-card border border-border rounded-xl px-2.5 py-1.5 shadow-xs">
+                  <input
+                    type="date"
+                    value={customStartDate}
+                    onChange={(e) => setCustomStartDate(e.target.value)}
+                    aria-label="Start date"
+                    className="bg-transparent text-foreground text-xs font-semibold focus:outline-none"
+                  />
+                  <span className="text-[11px] font-bold text-muted-foreground">to</span>
+                  <input
+                    type="date"
+                    value={customEndDate}
+                    onChange={(e) => setCustomEndDate(e.target.value)}
+                    aria-label="End date"
+                    className="bg-transparent text-foreground text-xs font-semibold focus:outline-none"
+                  />
+                </div>
               )}
-            </button>
+
+              {dateFilterMode !== "all" && (
+                <button
+                  type="button"
+                  onClick={() => setDateFilterMode("all")}
+                  title="Reset to All Time"
+                  className="px-2.5 py-2 rounded-xl border border-border bg-card hover:bg-section text-muted-foreground hover:text-foreground text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                >
+                  <X size={12} /> Reset
+                </button>
+              )}
+            </div>
           </div>
 
           {/* ═══════════════════════════════════════════════════════
@@ -939,8 +1163,8 @@ function AdminPaymentsPage() {
                 <div className="bg-card p-4 rounded-xl border border-purple-500/30 flex items-center justify-between shadow-xs">
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Nigeria Pending</p>
-                    <h3 className="text-2xl font-black text-foreground mt-1">{nigerianPendingCount}</h3>
-                    <p className="text-xs text-purple-500 font-semibold mt-0.5">Awaiting manual approval</p>
+                    <h3 className="text-2xl font-black text-foreground mt-1">{nigerianPeriodPendingCount}</h3>
+                    <p className="text-xs text-purple-500 font-semibold mt-0.5">Awaiting approval · {activeDateLabel}</p>
                   </div>
                   <div className="w-10 h-10 rounded-xl bg-purple-500/15 text-purple-500 flex items-center justify-center shrink-0">
                     <Clock size={18} />
@@ -950,9 +1174,9 @@ function AdminPaymentsPage() {
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Approved Transfers</p>
                     <h3 className="text-2xl font-black text-foreground mt-1">
-                      {nigerianPayments.filter((p: any) => p.status === "approved").length}
+                      {nigerianApprovedCount}
                     </h3>
-                    <p className="text-xs text-emerald-500 font-semibold mt-0.5">Bank slips verified</p>
+                    <p className="text-xs text-emerald-500 font-semibold mt-0.5">Bank slips verified · {activeDateLabel}</p>
                   </div>
                   <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center shrink-0">
                     <CheckCircle2 size={18} />
@@ -962,9 +1186,9 @@ function AdminPaymentsPage() {
                   <div>
                     <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Total NGN Revenue</p>
                     <h3 className="text-2xl font-black text-foreground mt-1">
-                      ₦{nigerianPayments.filter((p: any) => p.status === "approved").reduce((s: number, p: any) => s + Number(p.amount || 0), 0).toLocaleString()}
+                      ₦{nigerianRevenueNGN.toLocaleString()}
                     </h3>
-                    <p className="text-xs text-muted-foreground font-semibold mt-0.5">Moniepoint collections</p>
+                    <p className="text-xs text-muted-foreground font-semibold mt-0.5">Moniepoint · {activeDateLabel}</p>
                   </div>
                   <div className="w-10 h-10 rounded-xl bg-purple-500/15 text-purple-500 flex items-center justify-center shrink-0">
                     <CreditCard size={18} />
@@ -1047,7 +1271,7 @@ function AdminPaymentsPage() {
                         ? "No Nigerian bank transfer payments yet. They appear here as soon as a Nigerian user completes checkout."
                         : "No payments match your filter."}
                     </div>
-                  ) : filteredNigerianPayments.map((payment: any) => {
+                  ) : paginatedNigerianPayments.map((payment: any) => {
                     const pkg = vipPackages.find((p: any) => p.id === payment.package_id);
                     const userProfile = profiles.find((prof: any) => prof.id === payment.user_id);
                     const userDisplay = payment.sender_name || userProfile?.username || userProfile?.email?.split("@")[0] || "Customer";
@@ -1140,7 +1364,7 @@ function AdminPaymentsPage() {
                             </div>
                           </td>
                         </tr>
-                      ) : filteredNigerianPayments.map((payment: any) => {
+                      ) : paginatedNigerianPayments.map((payment: any) => {
                         const pkg = vipPackages.find((p: any) => p.id === payment.package_id);
                         const userProfile = profiles.find((prof: any) => prof.id === payment.user_id);
                         const userDisplay = payment.sender_name || userProfile?.username || userProfile?.email?.split("@")[0] || "Customer";
@@ -1245,6 +1469,52 @@ function AdminPaymentsPage() {
                     </tbody>
                   </table>
                 </div>
+
+                {/* Nigeria Pagination Footer */}
+                {filteredNigerianPayments.length > 0 && (
+                  <div className="px-4 py-3 border-t border-border bg-purple-500/5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <div className="flex items-center gap-3 text-muted-foreground font-medium">
+                      <span>
+                        Showing{" "}
+                        <strong className="text-foreground">
+                          {(safeNigeriaPage - 1) * paymentsPageSize + 1}–{Math.min(safeNigeriaPage * paymentsPageSize, filteredNigerianPayments.length)}
+                        </strong>{" "}
+                        of <strong className="text-foreground">{filteredNigerianPayments.length}</strong>
+                      </span>
+                      <select
+                        value={paymentsPageSize}
+                        onChange={(e) => setPaymentsPageSize(Number(e.target.value))}
+                        aria-label="Rows per page"
+                        className="px-2 py-1 rounded-lg border border-border bg-background text-foreground text-xs font-bold focus:outline-none cursor-pointer"
+                      >
+                        {[15, 20, 50, 100].map((size) => (
+                          <option key={size} value={size}>{size} / page</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={safeNigeriaPage <= 1}
+                        onClick={() => setPaymentsPage((p) => Math.max(1, p - 1))}
+                        className="px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-section text-foreground font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                      >
+                        Previous
+                      </button>
+                      <span className="px-2 font-bold text-foreground">
+                        Page {safeNigeriaPage} / {nigeriaTotalPages}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={safeNigeriaPage >= nigeriaTotalPages}
+                        onClick={() => setPaymentsPage((p) => Math.min(nigeriaTotalPages, p + 1))}
+                        className="px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-section text-foreground font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </>
           ) : (
@@ -1266,7 +1536,7 @@ function AdminPaymentsPage() {
                   GH₵ {moolreRevenue.toFixed(2)}
                 </h3>
                 <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
-                  ≈ ₦{Math.ceil(moolreRevenue * 115).toLocaleString()} <span className="text-muted-foreground font-normal">({moolreCount} paid)</span>
+                  ≈ ₦{Math.ceil(moolreRevenue * 115).toLocaleString()} <span className="text-muted-foreground font-normal">({moolreCount} paid · {activeDateLabel})</span>
                 </p>
               </div>
               <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
@@ -1424,7 +1694,7 @@ function AdminPaymentsPage() {
                   No automated Moolre payments found matching your filter.
                 </div>
               ) : (
-                filteredMoolrePayments.map((payment: any) => {
+                paginatedMoolrePayments.map((payment: any) => {
                   const pkg = vipPackages.find((p: any) => p.id === payment.package_id);
                   const userProfile = profiles.find((prof: any) => prof.id === payment.user_id);
                   const userDisplay = payment.sender_name || userProfile?.username || userProfile?.email?.split("@")[0] || "Customer";
@@ -1524,7 +1794,7 @@ function AdminPaymentsPage() {
                       </td>
                     </tr>
                   ) : (
-                    filteredMoolrePayments.map((payment: any) => {
+                    paginatedMoolrePayments.map((payment: any) => {
                       const pkg = vipPackages.find((p: any) => p.id === payment.package_id);
                       const userProfile = profiles.find((prof: any) => prof.id === payment.user_id);
                       const userDisplay = payment.sender_name || userProfile?.username || userProfile?.email?.split("@")[0] || "Customer";
@@ -1634,6 +1904,52 @@ function AdminPaymentsPage() {
                 </tbody>
               </table>
             </div>
+
+            {/* Ghana Moolre Pagination Footer */}
+            {filteredMoolrePayments.length > 0 && (
+              <div className="px-4 py-3 border-t border-border bg-section/20 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-3 text-muted-foreground font-medium">
+                  <span>
+                    Showing{" "}
+                    <strong className="text-foreground">
+                      {(safeMoolrePage - 1) * paymentsPageSize + 1}–{Math.min(safeMoolrePage * paymentsPageSize, filteredMoolrePayments.length)}
+                    </strong>{" "}
+                    of <strong className="text-foreground">{filteredMoolrePayments.length}</strong>
+                  </span>
+                  <select
+                    value={paymentsPageSize}
+                    onChange={(e) => setPaymentsPageSize(Number(e.target.value))}
+                    aria-label="Rows per page"
+                    className="px-2 py-1 rounded-lg border border-border bg-background text-foreground text-xs font-bold focus:outline-none cursor-pointer"
+                  >
+                    {[15, 20, 50, 100].map((size) => (
+                      <option key={size} value={size}>{size} / page</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={safeMoolrePage <= 1}
+                    onClick={() => setPaymentsPage((p) => Math.max(1, p - 1))}
+                    className="px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-section text-foreground font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                  >
+                    Previous
+                  </button>
+                  <span className="px-2 font-bold text-foreground">
+                    Page {safeMoolrePage} / {moolreTotalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={safeMoolrePage >= moolreTotalPages}
+                    onClick={() => setPaymentsPage((p) => Math.min(moolreTotalPages, p + 1))}
+                    className="px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-section text-foreground font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* ═══════════════════════════════════════════════════════════════
