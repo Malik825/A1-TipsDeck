@@ -92,7 +92,7 @@
 
 :root {
   --radius: 0.5rem;
-  --background: #F8FAFC;
+  --background: #F1F5F9;
   --foreground: #0F172A;
   --card: #FFFFFF;
   --card-elevated: #FFFFFF;
@@ -103,20 +103,20 @@
   --primary-foreground: #FFFFFF;
   --primary-hover: #065F46;
   --deep-accent: #047857;
-  --accent-green: #10B981;
+  --accent-green: #059669;
   --soft-accent: #ECFDF5;
-  --section: #F1F5F9;
-  --secondary: #ECFDF5;
-  --secondary-foreground: #047857;
-  --secondary-text: #475569;
-  --muted: #F8FAFC;
-  --muted-foreground: #64748B;
+  --section: #E2E8F0;
+  --secondary: #E2E8F0;
+  --secondary-foreground: #0F172A;
+  --secondary-text: #334155;
+  --muted: #E2E8F0;
+  --muted-foreground: #475569;
   --accent: #ECFDF5;
-  --accent-foreground: #047857;
+  --accent-foreground: #065F46;
   --destructive: #DC2626;
   --destructive-foreground: #FFFFFF;
-  --border: #E2E8F0;
-  --input: #E2E8F0;
+  --border: #CBD5E1;
+  --input: #CBD5E1;
   --ring: #047857;
   --success: #059669;
   --warning: #F59E0B;
