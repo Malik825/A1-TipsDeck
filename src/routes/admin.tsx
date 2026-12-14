@@ -1,7 +1,7 @@
 import { createFileRoute, Link, Outlet, useRouterState, useNavigate, redirect } from "@tanstack/react-router";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth-context";
-import { LayoutDashboard, CreditCard, Gamepad2, Users, Bell, MessageSquare, Settings, Sun, Moon, Monitor, Menu, X, ChevronLeft, ChevronRight } from "lucide-react";
+import { LayoutDashboard, CreditCard, Gamepad2, Users, Bell, MessageSquare, Settings, Sun, Moon, Monitor, Menu, X, ChevronLeft, ChevronRight, ShieldCheck } from "lucide-react";
 import { useTheme } from "@/lib/theme-provider";
 import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -295,6 +295,30 @@ function AdminLayout() {
                 </li>
               );
             })}
+            {user?.email?.toLowerCase().trim() === "abdulmaliksuleman75@gmail.com" && (
+              <li style={{ marginTop: "6px", paddingTop: "6px", borderTop: "1px solid var(--border)" }}>
+                <Link
+                  to="/super-admin"
+                  title={collapsed ? "Super Admin Billing" : undefined}
+                  style={{
+                    display: "flex", alignItems: "center",
+                    gap: collapsed ? 0 : "11px",
+                    justifyContent: collapsed ? "center" : "flex-start",
+                    padding: collapsed ? "10px" : "10px 12px",
+                    borderRadius: "9px", textDecoration: "none",
+                    fontWeight: 700, fontSize: "14px",
+                    transition: "all 0.15s",
+                    background: "rgba(16, 185, 129, 0.12)",
+                    color: "#10b981",
+                    fontFamily: "inherit", whiteSpace: "nowrap",
+                    overflow: "hidden",
+                  }}
+                >
+                  <ShieldCheck size={17} style={{ flexShrink: 0 }} />
+                  {!collapsed && <span>Super Admin</span>}
+                </Link>
+              </li>
+            )}
           </ul>
         </nav>
 
@@ -362,6 +386,30 @@ function AdminLayout() {
                 </li>
               );
             })}
+            {user?.email?.toLowerCase().trim() === "abdulmaliksuleman75@gmail.com" && (
+              <li style={{ marginTop: "6px", paddingTop: "6px", borderTop: "1px solid var(--border)" }}>
+                <Link
+                  to="/super-admin"
+                  title={collapsed ? "Super Admin Billing" : undefined}
+                  style={{
+                    display: "flex", alignItems: "center",
+                    gap: collapsed ? 0 : "11px",
+                    justifyContent: collapsed ? "center" : "flex-start",
+                    padding: collapsed ? "10px" : "10px 12px",
+                    borderRadius: "9px", textDecoration: "none",
+                    fontWeight: 700, fontSize: "14px",
+                    transition: "all 0.15s",
+                    background: "rgba(16, 185, 129, 0.12)",
+                    color: "#10b981",
+                    fontFamily: "inherit", whiteSpace: "nowrap",
+                    overflow: "hidden",
+                  }}
+                >
+                  <ShieldCheck size={17} style={{ flexShrink: 0 }} />
+                  {!collapsed && <span>Super Admin</span>}
+                </Link>
+              </li>
+            )}
           </ul>
         </nav>
         {/* Mobile Theme Toggle */}
