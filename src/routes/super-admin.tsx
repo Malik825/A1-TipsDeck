@@ -2,21 +2,14 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState, useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  ShieldCheck,
   Calendar,
   ChevronDown,
   Check,
   X,
-  CreditCard,
-  Zap,
   Search,
   Download,
   ArrowLeft,
   Lock,
-  CheckCircle2,
-  Clock,
-  XCircle,
-  Layers,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth-context";
@@ -423,23 +416,17 @@ function SuperAdminPage() {
         {/* Top Bar */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-5">
           <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <Link
-                to="/admin"
-                className="inline-flex items-center gap-1.5 text-xs font-bold text-muted-foreground hover:text-foreground no-underline transition-colors"
-              >
-                <ArrowLeft size={14} /> Admin Dashboard
-              </Link>
-              <span className="text-muted-foreground/50">·</span>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/15 text-emerald-500 border border-emerald-500/30">
-                <ShieldCheck size={11} /> Super Admin
-              </span>
-            </div>
-            <h1 className="text-2xl font-black tracking-tight text-foreground">
-              Maintenance Billing & Revenue Console
+            <Link
+              to="/admin"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground no-underline transition-colors duration-150"
+            >
+              <ArrowLeft size={14} /> Admin dashboard
+            </Link>
+            <h1 className="text-2xl font-semibold tracking-tight text-foreground m-0">
+              Maintenance billing
             </h1>
-            <p className="text-xs text-muted-foreground">
-              Track verified collections per <span className="font-bold text-foreground">10th-to-10th billing cycle</span>, calendar month, or custom range. Signed in as <span className="font-mono font-semibold text-foreground">{user.email}</span>.
+            <p className="text-xs text-muted-foreground m-0">
+              Signed in as <span className="font-mono font-medium text-foreground">{user.email}</span>
             </p>
           </div>
 
@@ -449,16 +436,16 @@ function SuperAdminPage() {
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
-                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-foreground text-xs font-black transition-all cursor-pointer shadow-xs"
+                  className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-border bg-card hover:bg-section text-foreground text-xs font-semibold transition-colors duration-150 cursor-pointer shadow-xs"
                 >
-                  <Calendar size={14} className="text-emerald-500" />
+                  <Calendar size={14} className="text-emerald-700 dark:text-emerald-400" />
                   <span>{activePeriodLabel}</span>
                   <ChevronDown size={14} className="opacity-70" />
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-72 max-h-96 overflow-y-auto">
-                <div className="px-2 py-1.5 text-[10px] font-black uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                  Billing Cycles (Due 10th of Month)
+                <div className="px-2 py-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                  Billing cycles (due 10th)
                 </div>
                 {billingCycles.map((cycle) => (
                   <DropdownMenuItem
@@ -467,49 +454,46 @@ function SuperAdminPage() {
                       setSelectedCycleKey(cycle.key);
                       setFilterMode("billing_cycle");
                     }}
-                    className="flex items-center justify-between cursor-pointer text-xs font-semibold py-2"
+                    className="flex items-center justify-between cursor-pointer text-xs font-medium py-2"
                   >
                     <div className="flex flex-col">
-                      <span className="font-bold">{cycle.label}</span>
-                      <span className="text-[10px] text-muted-foreground">
-                        {cycle.isCurrent ? `Current Cycle · ${cycle.dueLabel}` : cycle.dueLabel}
+                      <span className="font-semibold">{cycle.label}</span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {cycle.isCurrent ? `Current cycle, ${cycle.dueLabel.toLowerCase()}` : cycle.dueLabel}
                       </span>
                     </div>
                     {filterMode === "billing_cycle" && selectedCycleKey === cycle.key && (
-                      <Check size={14} className="text-emerald-500 shrink-0" />
+                      <Check size={14} className="text-emerald-700 dark:text-emerald-400 shrink-0" />
                     )}
                   </DropdownMenuItem>
                 ))}
 
                 <DropdownMenuSeparator />
-                <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                  Quick Ranges
-                </div>
                 <DropdownMenuItem
                   onClick={() => setFilterMode("7d")}
-                  className="flex items-center justify-between cursor-pointer text-xs font-semibold"
+                  className="flex items-center justify-between cursor-pointer text-xs font-medium"
                 >
-                  <span>Last 7 Days</span>
+                  <span>Last 7 days</span>
                   {filterMode === "7d" && <Check size={13} className="text-primary" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onClick={() => setFilterMode("all")}
-                  className="flex items-center justify-between cursor-pointer text-xs font-semibold"
+                  className="flex items-center justify-between cursor-pointer text-xs font-medium"
                 >
-                  <span>All Time</span>
+                  <span>All time</span>
                   {filterMode === "all" && <Check size={13} className="text-primary" />}
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onClick={() => setFilterMode("custom")}
-                  className="flex items-center justify-between cursor-pointer text-xs font-semibold"
+                  className="flex items-center justify-between cursor-pointer text-xs font-medium"
                 >
-                  <span>Custom Date Range</span>
+                  <span>Custom date range</span>
                   {filterMode === "custom" && <Check size={13} className="text-primary" />}
                 </DropdownMenuItem>
 
                 <DropdownMenuSeparator />
-                <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                  Calendar Months
+                <div className="px-2 py-1 text-[11px] font-semibold text-muted-foreground">
+                  Calendar months
                 </div>
                 {availableMonths.map((m) => (
                   <DropdownMenuItem
@@ -518,7 +502,7 @@ function SuperAdminPage() {
                       setSelectedMonth(m.key);
                       setFilterMode("month");
                     }}
-                    className="flex items-center justify-between cursor-pointer text-xs font-semibold"
+                    className="flex items-center justify-between cursor-pointer text-xs font-medium"
                   >
                     <span>{m.label}</span>
                     {filterMode === "month" && selectedMonth === m.key && (
@@ -530,19 +514,19 @@ function SuperAdminPage() {
             </DropdownMenu>
 
             {filterMode === "custom" && (
-              <div className="flex items-center gap-1.5 bg-card border border-border rounded-xl px-2.5 py-2 shadow-xs">
+              <div className="flex items-center gap-1.5 bg-card border border-border rounded-lg px-2.5 py-2 shadow-xs">
                 <input
                   type="date"
                   value={customStartDate}
                   onChange={(e) => setCustomStartDate(e.target.value)}
-                  className="bg-transparent text-foreground text-xs font-semibold focus:outline-none"
+                  className="bg-transparent text-foreground text-xs font-medium focus:outline-none"
                 />
-                <span className="text-[11px] font-bold text-muted-foreground">to</span>
+                <span className="text-xs text-muted-foreground">to</span>
                 <input
                   type="date"
                   value={customEndDate}
                   onChange={(e) => setCustomEndDate(e.target.value)}
-                  className="bg-transparent text-foreground text-xs font-semibold focus:outline-none"
+                  className="bg-transparent text-foreground text-xs font-medium focus:outline-none"
                 />
               </div>
             )}
@@ -550,7 +534,7 @@ function SuperAdminPage() {
             <button
               type="button"
               onClick={exportCsv}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-border bg-card hover:bg-section text-foreground text-xs font-bold transition-colors cursor-pointer shadow-xs"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-border bg-card hover:bg-section text-foreground text-xs font-medium transition-colors duration-150 cursor-pointer shadow-xs"
             >
               <Download size={13} /> Export CSV
             </button>
@@ -559,112 +543,65 @@ function SuperAdminPage() {
 
         {/* Active Billing Cycle Banner */}
         {filterMode === "billing_cycle" && (
-          <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-500 flex items-center justify-center shrink-0">
-                <Layers size={18} />
-              </div>
-              <div>
-                <p className="text-xs font-black text-foreground">
-                  Billing Window: {activeCycle.label}{" "}
-                  {activeCycle.isCurrent && (
-                    <span className="ml-1.5 px-2 py-0.5 rounded-full text-[10px] bg-emerald-500 text-white font-black">
-                      CURRENT
-                    </span>
-                  )}
-                </p>
-                <p className="text-[11px] text-muted-foreground mt-0.5">
-                  Includes all verified payments from{" "}
-                  <span className="font-semibold text-foreground">
-                    {activeCycle.start.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })} 00:00
-                  </span>{" "}
-                  up to{" "}
-                  <span className="font-semibold text-foreground">
-                    {activeCycle.endExclusive.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })} 00:00
-                  </span>{" "}
-                  ({activeCycle.dueLabel}).
-                </p>
-              </div>
+          <div className="p-4 rounded-xl bg-card border border-border flex flex-wrap items-center justify-between gap-3 shadow-xs">
+            <div>
+              <p className="text-xs font-semibold text-foreground m-0">
+                Billing window: {activeCycle.label} ({activeCycle.dueLabel})
+              </p>
+              <p className="text-xs text-muted-foreground mt-0.5 m-0">
+                {activeCycle.start.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })} 00:00 to{" "}
+                {activeCycle.endExclusive.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })} 00:00
+              </p>
             </div>
             <div className="text-right">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                Combined Cycle Total
-              </p>
-              <p className="text-xl font-black text-emerald-600 dark:text-emerald-400">
+              <p className="text-xs text-muted-foreground m-0">Cycle total</p>
+              <p className="text-xl font-semibold text-emerald-700 dark:text-emerald-400 m-0 tabular-nums">
                 GH₵ {combinedRevenueGHS.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </p>
             </div>
           </div>
         )}
 
-        {/* 4 Executive Summary Cards */}
+        {/* 4 Summary Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-card p-5 rounded-xl border border-emerald-500/30 flex items-center justify-between shadow-xs">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                Combined Revenue
-              </p>
-              <h3 className="text-2xl font-black text-foreground mt-1">
-                GH₵ {combinedRevenueGHS.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </h3>
-              <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
-                ≈ ₦{combinedRevenueNGN.toLocaleString()} NGN
-              </p>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-500 flex items-center justify-center shrink-0">
-              <CreditCard size={18} />
-            </div>
+          <div className="bg-card p-5 rounded-xl border border-border shadow-xs">
+            <p className="text-xs font-medium text-muted-foreground m-0">Combined revenue</p>
+            <h3 className="text-2xl font-semibold text-foreground mt-1.5 m-0 tabular-nums">
+              GH₵ {combinedRevenueGHS.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </h3>
+            <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400 mt-1 m-0 tabular-nums">
+              ≈ ₦{combinedRevenueNGN.toLocaleString()}
+            </p>
           </div>
 
-          <div className="bg-card p-5 rounded-xl border border-border flex items-center justify-between shadow-xs">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                🇬🇭 Ghana (Moolre)
-              </p>
-              <h3 className="text-2xl font-black text-foreground mt-1">
-                GH₵ {ghanaRevenueGHS.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </h3>
-              <p className="text-xs text-amber-600 dark:text-amber-400 font-semibold mt-0.5">
-                {ghanaApproved.length} verified MoMo orders
-              </p>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-500 flex items-center justify-center shrink-0">
-              <Zap size={18} />
-            </div>
+          <div className="bg-card p-5 rounded-xl border border-border shadow-xs">
+            <p className="text-xs font-medium text-muted-foreground m-0">Ghana Moolre</p>
+            <h3 className="text-2xl font-semibold text-foreground mt-1.5 m-0 tabular-nums">
+              GH₵ {ghanaRevenueGHS.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </h3>
+            <p className="text-xs text-muted-foreground mt-1 m-0 tabular-nums">
+              {ghanaApproved.length} verified orders
+            </p>
           </div>
 
-          <div className="bg-card p-5 rounded-xl border border-border flex items-center justify-between shadow-xs">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                🇳🇬 Nigeria (Bank)
-              </p>
-              <h3 className="text-2xl font-black text-foreground mt-1">
-                ₦{nigeriaRevenueNGN.toLocaleString()}
-              </h3>
-              <p className="text-xs text-purple-500 font-semibold mt-0.5">
-                ≈ GH₵ {nigeriaRevenueGHS.toFixed(2)} ({nigeriaApproved.length} slips)
-              </p>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-purple-500/15 text-purple-500 flex items-center justify-center shrink-0">
-              <CreditCard size={18} />
-            </div>
+          <div className="bg-card p-5 rounded-xl border border-border shadow-xs">
+            <p className="text-xs font-medium text-muted-foreground m-0">Nigeria bank</p>
+            <h3 className="text-2xl font-semibold text-foreground mt-1.5 m-0 tabular-nums">
+              ₦{nigeriaRevenueNGN.toLocaleString()}
+            </h3>
+            <p className="text-xs text-muted-foreground mt-1 m-0 tabular-nums">
+              ≈ GH₵ {nigeriaRevenueGHS.toFixed(2)} ({nigeriaApproved.length} slips)
+            </p>
           </div>
 
-          <div className="bg-card p-5 rounded-xl border border-border flex items-center justify-between shadow-xs">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
-                Verified Orders
-              </p>
-              <h3 className="text-2xl font-black text-foreground mt-1">
-                {totalApprovedCount}
-              </h3>
-              <p className="text-xs text-muted-foreground font-semibold mt-0.5">
-                {totalPendingCount} pending in period
-              </p>
-            </div>
-            <div className="w-10 h-10 rounded-xl bg-blue-500/15 text-blue-500 flex items-center justify-center shrink-0">
-              <CheckCircle2 size={18} />
-            </div>
+          <div className="bg-card p-5 rounded-xl border border-border shadow-xs">
+            <p className="text-xs font-medium text-muted-foreground m-0">Verified orders</p>
+            <h3 className="text-2xl font-semibold text-foreground mt-1.5 m-0 tabular-nums">
+              {totalApprovedCount}
+            </h3>
+            <p className="text-xs text-muted-foreground mt-1 m-0 tabular-nums">
+              {totalPendingCount} pending in period
+            </p>
           </div>
         </div>
 
@@ -677,8 +614,8 @@ function SuperAdminPage() {
                 {(
                   [
                     { id: "all", label: "All" },
-                    { id: "ghana", label: "🇬🇭 Ghana" },
-                    { id: "nigeria", label: "🇳🇬 Nigeria" },
+                    { id: "ghana", label: "Ghana" },
+                    { id: "nigeria", label: "Nigeria" },
                   ] as const
                 ).map((c) => (
                   <button
@@ -784,12 +721,12 @@ function SuperAdminPage() {
                         </td>
                         <td className="py-3 px-4 whitespace-nowrap">
                           {isNg ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-500/15 text-purple-500">
-                              🇳🇬 Nigeria Bank
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-purple-100 text-purple-900 dark:bg-purple-500/20 dark:text-purple-300">
+                              Nigeria bank
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400">
-                              🇬🇭 Ghana Moolre
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-300">
+                              Ghana Moolre
                             </span>
                           )}
                         </td>
@@ -819,16 +756,16 @@ function SuperAdminPage() {
                         </td>
                         <td className="py-3 px-4 text-right whitespace-nowrap">
                           {p.status === "approved" ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-500">
-                              <CheckCircle2 size={11} /> Approved
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-emerald-100 text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-300">
+                              Approved
                             </span>
                           ) : p.status === "pending" ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-500">
-                              <Clock size={11} /> Pending
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-300">
+                              Pending
                             </span>
                           ) : (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-destructive/15 text-destructive">
-                              <XCircle size={11} /> Rejected
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-red-100 text-red-900 dark:bg-destructive/20 dark:text-red-300">
+                              Rejected
                             </span>
                           )}
                         </td>
