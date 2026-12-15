@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState, useEffect, useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import {
   Calendar,
   ChevronDown,
@@ -10,6 +11,7 @@ import {
   Download,
   ArrowLeft,
   Lock,
+  RefreshCw,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth-context";
@@ -107,6 +109,7 @@ function isNigerianPayment(p: any): boolean {
 function SuperAdminPage() {
   const { user, isLoading: authLoading } = useAuth();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   const isSuperAdmin =
     Boolean(user?.email) &&
@@ -144,18 +147,80 @@ function SuperAdminPage() {
     setCurrentPage(1);
   }, [filterMode, selectedCycleKey, selectedMonth, customStartDate, customEndDate, countryFilter, statusFilter, search, pageSize]);
 
-  // Fetch payments (only when authorized super-admin)
+  // Fetch ALL payments (paginated past Supabase's 1000-row limit)
   const { data: payments = [], isLoading: paymentsLoading } = useQuery({
     queryKey: ["super_admin_payments"],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("manual_payments")
-        .select("*")
-        .order("created_at", { ascending: false });
-      if (error) throw error;
-      return data || [];
+      const all: any[] = [];
+      for (let from = 0; from < 10000; from += 1000) {
+        const { data, error } = await supabase
+          .from("manual_payments")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .range(from, from + 999);
+        if (error) throw error;
+        if (!data || data.length === 0) break;
+        all.push(...data);
+        if (data.length < 1000) break;
+      }
+      return all;
     },
     enabled: isSuperAdmin,
+  });
+
+  const syncMoolreMutation = useMutation({
+    mutationFn: async () => {
+      let { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        const refreshed = await supabase.auth.refreshSession();
+        session = refreshed.data.session;
+      }
+      if (!session?.access_token) throw new Error("Session expired. Please log in again.");
+
+      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+      const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+      const res = await fetch(`${supabaseUrl}/functions/v1/moolre-payment`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${session.access_token}`,
+          ...(supabaseAnonKey ? { apikey: supabaseAnonKey } : {}),
+        },
+        body: JSON.stringify({ action: "sync_pending" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to sync with Moolre");
+      return data as {
+        checkedCount: number;
+        syncedCount: number;
+        importedFromStatement?: number;
+        recoveredAmount: number;
+        failedCount: number;
+        statementError?: string | null;
+      };
+    },
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ["super_admin_payments"] });
+      queryClient.invalidateQueries({ queryKey: ["admin_manual_payments"] });
+      const totalAdded = (data.syncedCount || 0) + (data.importedFromStatement || 0);
+      if (totalAdded > 0 || data.failedCount > 0) {
+        const parts: string[] = [];
+        if (totalAdded > 0) {
+          parts.push(`synced ${totalAdded} paid (+GH₵ ${Number(data.recoveredAmount || 0).toFixed(2)})`);
+        }
+        if (data.failedCount > 0) {
+          parts.push(`cleared ${data.failedCount} failed/expired`);
+        }
+        toast.success(`Moolre sync complete: ${parts.join(", ")}.`);
+      } else if (data.statementError) {
+        toast.warning(data.statementError);
+      } else {
+        toast.info("All Moolre records are up to date.");
+      }
+    },
+    onError: (err: any) => {
+      toast.error(err?.message || "Could not sync with Moolre");
+    },
   });
 
   const { data: profiles = [] } = useQuery({
@@ -530,6 +595,16 @@ function SuperAdminPage() {
                 />
               </div>
             )}
+
+            <button
+              type="button"
+              onClick={() => syncMoolreMutation.mutate()}
+              disabled={syncMoolreMutation.isPending}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-border bg-card hover:bg-section text-foreground text-xs font-medium transition-colors duration-150 cursor-pointer shadow-xs disabled:opacity-50"
+            >
+              <RefreshCw size={13} className={syncMoolreMutation.isPending ? "animate-spin" : ""} />
+              {syncMoolreMutation.isPending ? "Syncing…" : "Sync Moolre"}
+            </button>
 
             <button
               type="button"
