@@ -801,10 +801,15 @@ function AdminPaymentsPage() {
       queryClient.invalidateQueries({ queryKey: ["admin_manual_payments"] });
       queryClient.invalidateQueries({ queryKey: ["all_user_tickets"] });
       queryClient.invalidateQueries({ queryKey: ["admin_pending_payments_count"] });
-      if (data.syncedCount > 0) {
-        toast.success(
-          `Synced ${data.syncedCount} paid Moolre transaction${data.syncedCount > 1 ? "s" : ""} (+GH₵ ${Number(data.recoveredAmount || 0).toFixed(2)})!`
-        );
+      if (data.syncedCount > 0 || data.failedCount > 0) {
+        const parts: string[] = [];
+        if (data.syncedCount > 0) {
+          parts.push(`approved ${data.syncedCount} paid (+GH₵ ${Number(data.recoveredAmount || 0).toFixed(2)})`);
+        }
+        if (data.failedCount > 0) {
+          parts.push(`cleared ${data.failedCount} failed/expired`);
+        }
+        toast.success(`Moolre sync complete: ${parts.join(", ")}.`);
       } else {
         toast.info(`Checked ${data.checkedCount} pending Moolre record${data.checkedCount === 1 ? "" : "s"} — all already up to date.`);
       }

@@ -111,9 +111,8 @@ Deno.serve(async (req: Request) => {
       const statusData = await statusRes.json();
       console.log("Moolre status check response:", JSON.stringify(statusData));
 
-      // Moolre returns code: "SS01" or data.txstatus: 1 for successful payment
+      // Moolre returns data.txstatus === 1 for successful payment (0 = pending, 2 = failed, 3 = not found)
       const isSuccessful =
-        statusData?.code === "SS01" ||
         statusData?.data?.txstatus === 1 ||
         statusData?.data?.txstatus === "1" ||
         (typeof statusData?.data?.status === "string" && statusData.data.status.toLowerCase() === "successful");
@@ -121,41 +120,78 @@ Deno.serve(async (req: Request) => {
       if (isSuccessful) {
         const targetUserId = existing?.user_id || user.id;
         const targetPackageId = existing?.package_id || reference.split("_")[1] || "vip_1";
+        const moolreTxId = String(
+          statusData?.data?.transactionid ||
+          statusData?.data?.transaction_id ||
+          statusData?.data?.transid ||
+          statusData?.data?.thirdpartyref ||
+          "moolre_verified"
+        );
+        const verifiedAmount = Number(existing?.amount || statusData?.data?.amount || 0);
 
-        // Approve payment
         if (existing) {
           await supabaseAdmin
             .from("manual_payments")
             .update({
               status: "approved",
-              transaction_id: statusData?.data?.transaction_id || statusData?.data?.transid || "moolre_verified",
+              transaction_id: moolreTxId,
+              amount: verifiedAmount,
               updated_at: new Date().toISOString(),
             })
             .eq("id", existing.id);
+        } else {
+          await supabaseAdmin.from("manual_payments").insert({
+            user_id: targetUserId,
+            package_id: targetPackageId,
+            amount: verifiedAmount,
+            sender_name: statusData?.data?.payername || "Moolre MoMo",
+            sender_phone: statusData?.data?.payer || "N/A",
+            reference_code: reference,
+            transaction_id: moolreTxId,
+            network: "🇬🇭 Moolre MoMo (Synced)",
+            proof_url: null,
+            status: "approved",
+          });
         }
 
-        // Grant ticket
-        const ticketId = `ticket_moolre_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-        await supabaseAdmin.from("user_tickets").insert({
-          id: ticketId,
-          user_id: targetUserId,
-          package_id: targetPackageId,
-          payment_ref: reference,
-        });
+        // Grant ticket (idempotent)
+        const { data: existingTicket } = await supabaseAdmin
+          .from("user_tickets")
+          .select("id")
+          .eq("payment_ref", reference)
+          .maybeSingle();
 
-        // Activate subscription if package starts with sub_
-        if (targetPackageId.startsWith("sub_")) {
-          const subType = targetPackageId.replace("sub_", "");
-          const exp = new Date();
-          exp.setDate(exp.getDate() + 30);
-          await supabaseAdmin.from("subscriptions").insert({
+        if (!existingTicket) {
+          const ticketId = `ticket_moolre_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+          await supabaseAdmin.from("user_tickets").insert({
+            id: ticketId,
             user_id: targetUserId,
-            subscription_type: subType,
-            status: "active",
-            amount_paid: Number(existing?.amount || 0),
+            package_id: targetPackageId,
             payment_ref: reference,
-            expires_at: exp.toISOString(),
           });
+        }
+
+        // Activate subscription if package starts with sub_ (idempotent)
+        if (targetPackageId.startsWith("sub_")) {
+          const { data: existingSub } = await supabaseAdmin
+            .from("subscriptions")
+            .select("id")
+            .eq("payment_ref", reference)
+            .maybeSingle();
+
+          if (!existingSub) {
+            const subType = targetPackageId.replace("sub_", "");
+            const exp = new Date();
+            exp.setDate(exp.getDate() + 30);
+            await supabaseAdmin.from("subscriptions").insert({
+              user_id: targetUserId,
+              subscription_type: subType,
+              status: "active",
+              amount_paid: verifiedAmount,
+              payment_ref: reference,
+              expires_at: exp.toISOString(),
+            });
+          }
         }
 
         return new Response(JSON.stringify({ approved: true, reference }), {
@@ -168,6 +204,170 @@ Deno.serve(async (req: Request) => {
         status: 200,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
+    }
+
+    // ── ACTION: Admin Sync Pending Moolre Payments ───────────────────────────────
+    if (body.action === "sync_pending") {
+      const { data: profile } = await supabaseAdmin
+        .from("profiles")
+        .select("role")
+        .eq("id", user.id)
+        .maybeSingle();
+
+      const ADMIN_ROLES = ["admin", "superadmin", "super-admin", "super_admin"];
+      const userRole = String(user.app_metadata?.role || profile?.role || "").toLowerCase().trim();
+
+      if (!ADMIN_ROLES.includes(userRole)) {
+        return new Response(JSON.stringify({ error: "Forbidden: Admin access required" }), {
+          status: 403,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const { data: pendingRows, error: fetchErr } = await supabaseAdmin
+        .from("manual_payments")
+        .select("id, user_id, package_id, amount, reference_code, transaction_id, network, created_at")
+        .eq("status", "pending")
+        .or("reference_code.ilike.moolre_%,network.ilike.%moolre%")
+        .order("created_at", { ascending: false })
+        .limit(100);
+
+      if (fetchErr) {
+        return new Response(JSON.stringify({ error: fetchErr.message }), {
+          status: 500,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const rows = (pendingRows || []).filter(
+        (r: any) => r.reference_code && !String(r.transaction_id || "").startsWith("test_")
+      );
+
+      let syncedCount = 0;
+      let recoveredAmount = 0;
+      let failedCount = 0;
+
+      for (let i = 0; i < rows.length; i += 8) {
+        const batch = rows.slice(i, i + 8);
+        await Promise.allSettled(
+          batch.map(async (row: any) => {
+            try {
+              const statusRes = await fetch(`${MOOLRE_API_BASE}/open/transact/status`, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  "X-API-USER": apiUser,
+                  "X-API-PUBKEY": pubKey,
+                },
+                body: JSON.stringify({
+                  type: 1,
+                  idtype: 1,
+                  id: row.reference_code,
+                  accountnumber: accountNumber,
+                }),
+              });
+              const statusData = await statusRes.json();
+              const txStatus = statusData?.data?.txstatus;
+
+              if (txStatus === 1 || txStatus === "1") {
+                const moolreTxId = String(
+                  statusData?.data?.transactionid ||
+                  statusData?.data?.transaction_id ||
+                  statusData?.data?.transid ||
+                  statusData?.data?.thirdpartyref ||
+                  "moolre_verified"
+                );
+                const amt = Number(row.amount || statusData?.data?.amount || 0);
+
+                await supabaseAdmin
+                  .from("manual_payments")
+                  .update({
+                    status: "approved",
+                    transaction_id: moolreTxId,
+                    amount: amt,
+                    updated_at: new Date().toISOString(),
+                  })
+                  .eq("id", row.id);
+
+                const { data: existingTicket } = await supabaseAdmin
+                  .from("user_tickets")
+                  .select("id")
+                  .eq("payment_ref", row.reference_code)
+                  .maybeSingle();
+
+                if (!existingTicket) {
+                  await supabaseAdmin.from("user_tickets").insert({
+                    id: `ticket_moolre_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+                    user_id: row.user_id,
+                    package_id: row.package_id,
+                    payment_ref: row.reference_code,
+                  });
+                }
+
+                if (String(row.package_id || "").startsWith("sub_")) {
+                  const { data: existingSub } = await supabaseAdmin
+                    .from("subscriptions")
+                    .select("id")
+                    .eq("payment_ref", row.reference_code)
+                    .maybeSingle();
+
+                  if (!existingSub) {
+                    const exp = new Date();
+                    exp.setDate(exp.getDate() + 30);
+                    await supabaseAdmin.from("subscriptions").insert({
+                      user_id: row.user_id,
+                      subscription_type: row.package_id.replace("sub_", ""),
+                      status: "active",
+                      amount_paid: amt,
+                      payment_ref: row.reference_code,
+                      expires_at: exp.toISOString(),
+                    });
+                  }
+                }
+
+                syncedCount += 1;
+                recoveredAmount += amt;
+              } else if (txStatus === 2 || txStatus === "2") {
+                await supabaseAdmin
+                  .from("manual_payments")
+                  .update({
+                    status: "rejected",
+                    rejection_reason: String(statusData?.data?.reason || statusData?.message || "Payment failed or cancelled on MoMo"),
+                    updated_at: new Date().toISOString(),
+                  })
+                  .eq("id", row.id);
+                failedCount += 1;
+              } else {
+                // USSD MoMo prompts expire within ~2 minutes; mark stale (>30 mins) unpaid prompts as rejected
+                const ageMs = row.created_at ? Date.now() - new Date(row.created_at).getTime() : 0;
+                if (txStatus === 3 || txStatus === "3" || ageMs > 30 * 60 * 1000) {
+                  await supabaseAdmin
+                    .from("manual_payments")
+                    .update({
+                      status: "rejected",
+                      rejection_reason: "USSD prompt expired (customer did not authorize PIN)",
+                      updated_at: new Date().toISOString(),
+                    })
+                    .eq("id", row.id);
+                  failedCount += 1;
+                }
+              }
+            } catch (e) {
+              console.warn("sync_pending failed for ref:", row.reference_code, e);
+            }
+          })
+        );
+      }
+
+      return new Response(
+        JSON.stringify({
+          checkedCount: rows.length,
+          syncedCount,
+          recoveredAmount,
+          failedCount,
+        }),
+        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
     }
 
     // ── ACTION: Trigger Payment Prompt ──────────────────────────────────────────

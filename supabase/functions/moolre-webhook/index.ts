@@ -61,6 +61,43 @@ Deno.serve(async (req: Request) => {
         )
       );
 
+    if (isFailed) {
+      const failedRef = String(
+        payload.data?.externalref ||
+        payload.externalref ||
+        payload.data?.reference ||
+        payload.reference ||
+        ""
+      ).trim();
+
+      if (failedRef) {
+        const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
+        const serviceRoleKey =
+          Deno.env.get("SUPABASE_SECRET_KEY") ||
+          Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+        const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
+          auth: { autoRefreshToken: false, persistSession: false },
+        });
+
+        await supabaseAdmin
+          .from("manual_payments")
+          .update({
+            status: "rejected",
+            rejection_reason: String(payload.data?.reason || payload.message || "Payment failed or cancelled on MoMo"),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("reference_code", failedRef)
+          .eq("status", "pending");
+
+        console.log(`Marked pending Moolre payment as rejected (failed): ref=${failedRef}`);
+      }
+
+      return new Response(JSON.stringify({ message: "Failed payment recorded" }), {
+        status: 200,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     if (!isSuccess) {
       console.log("Payment not successful, ignoring:", payload.status, payload.code, payload.event, txStatus, payload.message);
       return new Response(JSON.stringify({ message: "Non-success event ignored" }), {
