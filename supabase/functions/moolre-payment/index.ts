@@ -57,6 +57,7 @@ Deno.serve(async (req: Request) => {
 
     const apiUser = dbSettings?.moolre_api_user || Deno.env.get("MOOLRE_API_USER") || "a1tipsdeck";
     let pubKey = dbSettings?.moolre_pub_key || Deno.env.get("MOOLRE_PUB_KEY") || "";
+    const secretKey = dbSettings?.moolre_secret_key || Deno.env.get("MOOLRE_SECRET_KEY") || "";
     let accountNumber = dbSettings?.moolre_account_number || Deno.env.get("MOOLRE_ACCOUNT_NUMBER") || "";
     const testMode = dbSettings?.moolre_test_mode !== undefined ? Boolean(dbSettings.moolre_test_mode) : false;
 
@@ -244,9 +245,178 @@ Deno.serve(async (req: Request) => {
       );
 
       let syncedCount = 0;
+      let importedFromStatement = 0;
+      let statementTotalGHS = 0;
       let recoveredAmount = 0;
       let failedCount = 0;
+      let statementError: string | null = null;
 
+      // ── STEP 1: Pull authoritative successful collections from Moolre Account Statement API ──
+      // Endpoint: POST /open/account/status (type: 2, status: 1) requires private X-API-KEY
+      if (secretKey) {
+        try {
+          let cursor: string | null = null;
+          const allMoolreTxs: any[] = [];
+
+          for (let page = 0; page < 15; page++) {
+            const stmtBody: Record<string, unknown> = {
+              type: 2,
+              accountnumber: accountNumber,
+              status: 1,
+              limit: "100",
+            };
+            if (cursor) stmtBody.starting_after = cursor;
+
+            const stmtRes = await fetch(`${MOOLRE_API_BASE}/open/account/status`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "X-API-USER": apiUser,
+                "X-API-KEY": secretKey,
+              },
+              body: JSON.stringify(stmtBody),
+            });
+
+            const stmtData = await stmtRes.json().catch(() => ({}));
+            if (!stmtRes.ok || stmtData?.status === 0 || stmtData?.code === "AIN12") {
+              statementError = stmtData?.message || `Moolre statement API returned ${stmtRes.status}`;
+              break;
+            }
+
+            const txs = Array.isArray(stmtData?.data)
+              ? stmtData.data
+              : Array.isArray(stmtData?.data?.transactions)
+                ? stmtData.data.transactions
+                : Array.isArray(stmtData?.data?.data)
+                  ? stmtData.data.data
+                  : [];
+
+            if (txs.length === 0) break;
+            allMoolreTxs.push(...txs);
+
+            const nextCursor = stmtData?.data?.next_cursor || stmtData?.next_cursor || null;
+            if (!nextCursor || txs.length < 100) break;
+            cursor = String(nextCursor);
+          }
+
+          // Load existing manual_payments refs & tx IDs to avoid duplicates
+          const existingRefs = new Set<string>();
+          const existingTxIds = new Set<string>();
+          const existingByRef = new Map<string, any>();
+
+          for (let offset = 0; offset < 5000; offset += 1000) {
+            const { data: chunk } = await supabaseAdmin
+              .from("manual_payments")
+              .select("id, reference_code, transaction_id, status, amount")
+              .range(offset, offset + 999);
+            if (!chunk || chunk.length === 0) break;
+            for (const row of chunk) {
+              if (row.reference_code) {
+                existingRefs.add(String(row.reference_code));
+                existingByRef.set(String(row.reference_code), row);
+              }
+              if (row.transaction_id) existingTxIds.add(String(row.transaction_id));
+            }
+            if (chunk.length < 1000) break;
+          }
+
+          const toUuidIfHex32 = (id: string | null): string | null => {
+            if (!id) return null;
+            if (/^[0-9a-f]{32}$/i.test(id)) {
+              return `${id.slice(0, 8)}-${id.slice(8, 12)}-${id.slice(12, 16)}-${id.slice(16, 20)}-${id.slice(20)}`;
+            }
+            if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return id;
+            return null;
+          };
+
+          for (const tx of allMoolreTxs) {
+            // Only count successful incoming collections (txtype === 1 or positive amount, txstatus === 1)
+            const txType = Number(tx.txtype ?? 1);
+            const txStatus = Number(tx.txstatus ?? 1);
+            const amt = Number(tx.amount || tx.value || 0);
+            if (txStatus !== 1 || amt <= 0) continue;
+            if (txType === 2) continue; // Skip outgoing payouts/transfers
+
+            statementTotalGHS += amt;
+
+            const moolreTxId = String(tx.transactionid || tx.transaction_id || tx.id || "").trim();
+            const extRef = String(tx.externalref || "").trim();
+            const refToUse = extRef || (moolreTxId ? `moolre_stmt_${moolreTxId}` : `moolre_stmt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`);
+
+            const matchedRow = extRef ? existingByRef.get(extRef) : undefined;
+
+            if (matchedRow) {
+              if (matchedRow.status !== "approved") {
+                await supabaseAdmin
+                  .from("manual_payments")
+                  .update({
+                    status: "approved",
+                    transaction_id: moolreTxId || matchedRow.transaction_id || "moolre_verified",
+                    amount: amt,
+                    updated_at: new Date().toISOString(),
+                  })
+                  .eq("id", matchedRow.id);
+                syncedCount += 1;
+                recoveredAmount += amt;
+              }
+              continue;
+            }
+
+            if (existingRefs.has(refToUse) || (moolreTxId && existingTxIds.has(moolreTxId))) {
+              continue;
+            }
+
+            // Parse packageId & userId from moolre_{pkgId}_{userId32}_{ts} if present
+            let parsedPkg = "vip_1";
+            let parsedUserId: string | null = null;
+            if (extRef.startsWith("moolre_")) {
+              const parts = extRef.split("_");
+              if (parts.length >= 4) {
+                parsedUserId = toUuidIfHex32(parts[parts.length - 2]);
+                parsedPkg = parts.slice(1, parts.length - 2).join("_") || "vip_1";
+              }
+            }
+
+            // Parse original Moolre timestamp so it falls into the right billing cycle & month
+            let createdIso = new Date().toISOString();
+            const rawTs = tx.created_at || tx.ts;
+            if (rawTs) {
+              const d = new Date(String(rawTs).includes("T") ? String(rawTs) : String(rawTs).replace(" ", "T") + "Z");
+              if (!isNaN(d.getTime())) createdIso = d.toISOString();
+            }
+
+            const { error: insErr } = await supabaseAdmin.from("manual_payments").insert({
+              user_id: parsedUserId || user.id,
+              package_id: parsedPkg,
+              amount: amt,
+              sender_name: String(tx.payername || "Moolre MoMo").trim(),
+              sender_phone: String(tx.payer || "N/A").trim(),
+              reference_code: refToUse,
+              transaction_id: moolreTxId || "moolre_verified",
+              network: `🇬🇭 Moolre MoMo (${tx.payernetwork || "Synced"})`,
+              proof_url: null,
+              status: "approved",
+              created_at: createdIso,
+              updated_at: new Date().toISOString(),
+            });
+
+            if (!insErr) {
+              existingRefs.add(refToUse);
+              if (moolreTxId) existingTxIds.add(moolreTxId);
+              importedFromStatement += 1;
+              recoveredAmount += amt;
+            } else {
+              console.warn("Failed to import Moolre statement tx:", refToUse, insErr.message);
+            }
+          }
+        } catch (stmtErr: any) {
+          statementError = stmtErr?.message || "Could not fetch Moolre statement";
+        }
+      } else {
+        statementError = "Moolre Private API Key (moolre_secret_key) not set in Admin Settings — only pending rows were checked.";
+      }
+
+      // ── STEP 2: Reconcile any remaining pending rows via /open/transact/status ──
       for (let i = 0; i < rows.length; i += 8) {
         const batch = rows.slice(i, i + 8);
         await Promise.allSettled(
@@ -363,8 +533,11 @@ Deno.serve(async (req: Request) => {
         JSON.stringify({
           checkedCount: rows.length,
           syncedCount,
+          importedFromStatement,
+          statementTotalGHS,
           recoveredAmount,
           failedCount,
+          statementError,
         }),
         { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );

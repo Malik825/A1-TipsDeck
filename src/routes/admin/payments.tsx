@@ -167,19 +167,26 @@ function AdminPaymentsPage() {
   const [clearModalOpen, setClearModalOpen] = useState(false);
   const [clearingScope, setClearingScope] = useState<"nigeria" | "all_manual">("nigeria");
 
-  // 1. Fetch manual payments
+  // 1. Fetch all manual payments (paginated past Supabase's 1000-row limit)
   const { data: payments = [], isLoading: paymentsLoading } = useQuery({
     queryKey: ["admin_manual_payments"],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("manual_payments")
-        .select("*")
-        .order("created_at", { ascending: false });
-      if (error) {
-        console.error("Error fetching manual_payments:", error);
-        return [];
+      const all: any[] = [];
+      for (let from = 0; from < 10000; from += 1000) {
+        const { data, error } = await supabase
+          .from("manual_payments")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .range(from, from + 999);
+        if (error) {
+          console.error("Error fetching manual_payments:", error);
+          break;
+        }
+        if (!data || data.length === 0) break;
+        all.push(...data);
+        if (data.length < 1000) break;
       }
-      return data || [];
+      return all;
     },
   });
 
@@ -795,21 +802,32 @@ function AdminPaymentsPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Failed to sync with Moolre");
-      return data as { checkedCount: number; syncedCount: number; recoveredAmount: number; failedCount: number };
+      return data as {
+        checkedCount: number;
+        syncedCount: number;
+        importedFromStatement?: number;
+        recoveredAmount: number;
+        failedCount: number;
+        statementError?: string | null;
+      };
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ["admin_manual_payments"] });
+      queryClient.invalidateQueries({ queryKey: ["super_admin_payments"] });
       queryClient.invalidateQueries({ queryKey: ["all_user_tickets"] });
       queryClient.invalidateQueries({ queryKey: ["admin_pending_payments_count"] });
-      if (data.syncedCount > 0 || data.failedCount > 0) {
+      const totalApproved = (data.syncedCount || 0) + (data.importedFromStatement || 0);
+      if (totalApproved > 0 || data.failedCount > 0) {
         const parts: string[] = [];
-        if (data.syncedCount > 0) {
-          parts.push(`approved ${data.syncedCount} paid (+GH₵ ${Number(data.recoveredAmount || 0).toFixed(2)})`);
+        if (totalApproved > 0) {
+          parts.push(`synced ${totalApproved} paid (+GH₵ ${Number(data.recoveredAmount || 0).toFixed(2)})`);
         }
         if (data.failedCount > 0) {
           parts.push(`cleared ${data.failedCount} failed/expired`);
         }
         toast.success(`Moolre sync complete: ${parts.join(", ")}.`);
+      } else if (data.statementError) {
+        toast.warning(data.statementError);
       } else {
         toast.info(`Checked ${data.checkedCount} pending Moolre record${data.checkedCount === 1 ? "" : "s"} — all already up to date.`);
       }

@@ -106,15 +106,22 @@ function AdminDashboardIndex() {
   const { data: manualPayments = [] } = useQuery({
     queryKey: ["admin_manual_payments"],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("manual_payments")
-        .select("*")
-        .order("created_at", { ascending: false });
-      if (error) {
-        console.error("Error fetching manual_payments:", error);
-        return [];
+      const all: any[] = [];
+      for (let from = 0; from < 10000; from += 1000) {
+        const { data, error } = await supabase
+          .from("manual_payments")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .range(from, from + 999);
+        if (error) {
+          console.error("Error fetching manual_payments:", error);
+          break;
+        }
+        if (!data || data.length === 0) break;
+        all.push(...data);
+        if (data.length < 1000) break;
       }
-      return data || [];
+      return all;
     },
   });
 
