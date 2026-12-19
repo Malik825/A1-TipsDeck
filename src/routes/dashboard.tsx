@@ -7,6 +7,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/auth-context";
 import { Check, X, Ticket, ExternalLink, Clock, RotateCcw, Upload, AlertCircle, Trash2, Camera, ShieldCheck, Bell, BellRing, BadgeCheck, Repeat, CreditCard, Copy, Crown, Zap, Loader2 } from "lucide-react";
 import { isTicketValidForPackage, hasUserPurchasedPackage } from "@/lib/ticket-utils";
+import { ReferralCard } from "@/components/referral-card";
+import { PushAlertButton } from "@/components/pwa-install-banner";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/dashboard")({
@@ -645,8 +647,10 @@ function DashboardPage() {
               Your purchased VIP packages, recovery games and booking codes are here.
             </p>
           </div>
-          {/* Notification Bell */}
-          <div className="relative shrink-0 mt-1">
+          {/* Notification Bell + Push Alerts */}
+          <div className="flex items-center gap-2 shrink-0 mt-1">
+            <PushAlertButton userId={user?.id} />
+            <div className="relative">
             <button
               id="notification-bell"
               onClick={() => { setNotifOpen(v => !v); }}
@@ -708,6 +712,7 @@ function DashboardPage() {
                 </div>
               </div>
             )}
+            </div>
           </div>
         </div>
       </div>
@@ -1365,6 +1370,11 @@ function DashboardPage() {
                 </div>
               );
             })}
+          </div>
+        )}
+        {user?.id && (
+          <div className="mt-8">
+            <ReferralCard userId={user.id} />
           </div>
         )}
       </main>

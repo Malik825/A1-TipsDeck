@@ -29,6 +29,59 @@ function VipPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [initializingPkg, setInitializingPkg] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  // 1-second live tick for kickoff countdowns
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const parseFixtureKickoffMs = (fix: any): number | null => {
+    if (!fix?.match_date_iso) return null;
+    const datePart = String(fix.match_date_iso).slice(0, 10);
+    const timeRaw = String(fix.match_time || "").trim();
+    if (!timeRaw) return null;
+    const match24 = timeRaw.match(/^(\d{1,2}):(\d{2})/);
+    if (!match24) return null;
+    let hours = Number(match24[1]);
+    const mins = Number(match24[2]);
+    const lower = timeRaw.toLowerCase();
+    if (lower.includes("pm") && hours < 12) hours += 12;
+    if (lower.includes("am") && hours === 12) hours = 0;
+    const iso = `${datePart}T${String(hours).padStart(2, "0")}:${String(mins).padStart(2, "0")}:00`;
+    const ts = new Date(iso).getTime();
+    return isNaN(ts) ? null : ts;
+  };
+
+  const getPackageCutoffMs = (pkg: any, sels: any[]): number | null => {
+    let earliest: number | null = null;
+    for (const sel of sels) {
+      const fix = resolveFixture(sel);
+      const ts = parseFixtureKickoffMs(fix);
+      if (ts !== null && (earliest === null || ts < earliest)) {
+        earliest = ts;
+      }
+    }
+    if (earliest !== null) return earliest;
+    if (pkg?.expires_at) {
+      const ts = new Date(pkg.expires_at).getTime();
+      if (!isNaN(ts)) return ts;
+    }
+    return null;
+  };
+
+  const formatCountdown = (msRemaining: number): string => {
+    const totalSec = Math.max(0, Math.floor(msRemaining / 1000));
+    const days = Math.floor(totalSec / 86400);
+    const hrs = Math.floor((totalSec % 86400) / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = totalSec % 60;
+    const pad = (n: number) => String(n).padStart(2, "0");
+    if (days > 0) return `${days}d ${pad(hrs)}h ${pad(mins)}m`;
+    if (hrs > 0) return `${hrs}h ${pad(mins)}m ${pad(secs)}s`;
+    return `${pad(mins)}m ${pad(secs)}s`;
+  };
 
   const { data: adminSettings } = useQuery({
     queryKey: ["public_admin_settings"],
@@ -331,6 +384,14 @@ function VipPage() {
             const isExpired = pkg.availability_status === "expired";
             const purchased = hasPurchased(pkg.id);
             const isFree = Number(pkg.price || 0) === 0;
+            const cutoffMs = getPackageCutoffMs(pkg, pkgSels);
+            const msUntilKickoff = cutoffMs !== null ? cutoffMs - nowMs : null;
+            const isKickedOff =
+              msUntilKickoff !== null &&
+              msUntilKickoff <= 0 &&
+              !purchased &&
+              (pkg.result_status === "pending" || !pkg.result_status);
+            const isUrgentCountdown = msUntilKickoff !== null && msUntilKickoff > 0 && msUntilKickoff <= 60 * 60 * 1000;
             const dynamicOdds = pkgSels.length > 0
               ? pkgSels.reduce((acc, sel) => acc * (Number(sel.odds) || 1), 1)
               : null;
@@ -387,7 +448,7 @@ function VipPage() {
                   </div>
 
                   {/* Price */}
-                  <div className="mb-6 flex items-baseline gap-2">
+                  <div className="mb-4 flex items-baseline gap-2">
                     {isFree ? (
                       <span className="text-[40px] font-black text-green-600 dark:text-green-400 leading-none">FREE</span>
                     ) : (
@@ -397,6 +458,26 @@ function VipPage() {
                       </>
                     )}
                   </div>
+
+                  {/* Live Kickoff Countdown */}
+                  {isAvailable && !isExpired && overallResult === "pending" && msUntilKickoff !== null && (
+                    <div
+                      className={`mb-5 inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold tabular-nums border w-fit ${
+                        isKickedOff
+                          ? "bg-red-100 text-red-900 border-red-200 dark:bg-red-500/15 dark:text-red-300 dark:border-red-500/30"
+                          : isUrgentCountdown
+                            ? "bg-amber-100 text-amber-900 border-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30"
+                            : "bg-emerald-50 text-emerald-900 border-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:border-emerald-500/30"
+                      }`}
+                    >
+                      <Clock className="w-3.5 h-3.5 shrink-0" />
+                      {isKickedOff ? (
+                        <span>Kickoff started — sales locked</span>
+                      ) : (
+                        <span>Kickoff in {formatCountdown(msUntilKickoff)}</span>
+                      )}
+                    </div>
+                  )}
 
                   {/* Combined odds — only visible to buyers */}
                   {dynamicOdds && purchased && (
@@ -494,9 +575,12 @@ function VipPage() {
                     }`}>
                       {overallResult === "won" ? "✓ Package Won — Results Final" : "✗ Package Settled — Results Final"}
                     </div>
-                  ) : isExpired ? (
-                    <div className="p-4 bg-green-500/10 rounded-xl border border-green-500/20 text-center text-green-700 dark:text-green-400 font-extrabold text-[12px] flex items-center justify-center gap-2">
-                      This package has expired - check back for new packages
+                  ) : isExpired || isKickedOff ? (
+                    <div className="p-4 bg-slate-100 dark:bg-white/5 rounded-xl border border-slate-200 dark:border-white/10 text-center text-slate-700 dark:text-slate-300 font-semibold text-xs flex items-center justify-center gap-2">
+                      <Lock className="w-4 h-4 shrink-0" />
+                      {isKickedOff
+                        ? "First match has kicked off — sales closed"
+                        : "This package has expired — check back for new packages"}
                     </div>
                   ) : (
                     <div className="space-y-2">

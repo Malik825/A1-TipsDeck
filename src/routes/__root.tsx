@@ -25,6 +25,7 @@ import { supabase } from "@/lib/supabase";
 import { ThemeProvider } from "@/lib/theme-provider";
 import { PageTransition } from "@/components/page-transition";
 import { initPostHog, capturePageview, identifyUser, resetUser } from "@/lib/posthog";
+import { PwaInstallBanner } from "@/components/pwa-install-banner";
 
 const SITE_URL = "https://www.a1-tipsdeck.com";
 
@@ -127,6 +128,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "robots", content: "index, follow" },
       { name: "google-site-verification", content: "RgnQgNLN5oLW9t1igoPwhPJhKPYe56nApVhe9_0WeJM" },
       { name: "theme-color", content: "#047857" },
+      { name: "apple-mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-title", content: "A1-TIPSDECK" },
       { name: "author", content: "A1-TIPSDECK" },
       { property: "og:site_name", content: "A1-TIPSDECK" },
       { property: "og:locale", content: "en_US" },
@@ -151,6 +154,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     ],
     links: [
       { rel: "canonical", href: SITE_URL },
+      { rel: "manifest", href: "/manifest.webmanifest" },
+      { rel: "apple-touch-icon", href: "/favicon.jpg" },
       { rel: "stylesheet", href: appCss },
       { rel: "stylesheet", href: dashboardCss },
       { rel: "icon", href: "/favicon.jpg", type: "image/jpeg" },
@@ -459,6 +464,7 @@ function RootComponent() {
             </div>
           </PageTransition>
           <MobileNav />
+          <PwaInstallBanner />
           <Toaster />
         </AuthProvider>
       </ThemeProvider>

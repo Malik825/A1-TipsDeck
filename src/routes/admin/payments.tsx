@@ -837,6 +837,42 @@ function AdminPaymentsPage() {
     },
   });
 
+  const nudgeAbandonedMutation = useMutation({
+    mutationFn: async () => {
+      let { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        const refreshed = await supabase.auth.refreshSession();
+        session = refreshed.data.session;
+      }
+      if (!session?.access_token) throw new Error("Session expired. Please log in again.");
+
+      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+      const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+      const res = await fetch(`${supabaseUrl}/functions/v1/abandoned-checkout-recovery`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${session.access_token}`,
+          ...(supabaseAnonKey ? { apikey: supabaseAnonKey } : {}),
+        },
+        body: JSON.stringify({ dryRun: false }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Failed to send abandoned checkout reminders");
+      return data as { eligibleCount: number; sentCount: number };
+    },
+    onSuccess: (data) => {
+      if (data.sentCount > 0) {
+        toast.success(`Sent ${data.sentCount} checkout recovery SMS reminder${data.sentCount === 1 ? "" : "s"}.`);
+      } else {
+        toast.info("No eligible dropped MoMo checkouts in the last 24 hours.");
+      }
+    },
+    onError: (err: any) => {
+      toast.error(err?.message || "Could not send recovery reminders");
+    },
+  });
+
   // Recovery Stats
   const totalRecoveryCount = recoveryRequests.length;
   const pendingRecoveryCount = recoveryRequests.filter((r: any) => r.status === "pending").length;
@@ -1671,6 +1707,16 @@ function AdminPaymentsPage() {
                 >
                   <RefreshCw size={12} className={syncMoolreMutation.isPending ? "animate-spin" : ""} />
                   {syncMoolreMutation.isPending ? "Syncing…" : "Sync Moolre"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => nudgeAbandonedMutation.mutate()}
+                  disabled={nudgeAbandonedMutation.isPending}
+                  title="Send SMS reminders to customers who dropped off before entering their MoMo PIN (15m–24h ago)"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  <Bell size={12} />
+                  {nudgeAbandonedMutation.isPending ? "Sending…" : "Nudge Dropped"}
                 </button>
                 <div className="flex gap-1 bg-background p-0.5 rounded-lg border border-border">
                   {(["all", "approved", "pending", "rejected"] as const).map((tab) => (

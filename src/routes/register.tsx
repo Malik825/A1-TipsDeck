@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { z } from "zod";
 import { toast } from "sonner";
 import { Eye, EyeOff, Loader2, CheckCircle2, Mail } from "lucide-react";
@@ -7,6 +7,9 @@ import { AuthShell, AuthField } from "@/components/auth-shell";
 import { supabase } from "@/lib/supabase";
 
 export const Route = createFileRoute("/register")({
+  validateSearch: (search: Record<string, unknown>): { ref?: string | undefined } => ({
+    ref: typeof search.ref === "string" && search.ref.trim() ? search.ref.trim().toUpperCase() : undefined,
+  }),
   head: () => ({
     meta: [
       { title: "Create your account — A1-TIPSDECK" },
@@ -41,11 +44,25 @@ const schema = z
   });
 
 function RegisterPage() {
+  const { ref: urlRef } = Route.useSearch();
   const navigate = useNavigate();
   const [show, setShow] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [success, setSuccess] = useState(false);
+  const [refCode, setRefCode] = useState<string | null>(urlRef || null);
+
+  useEffect(() => {
+    try {
+      if (urlRef) {
+        localStorage.setItem("a1_ref_code", urlRef);
+        setRefCode(urlRef);
+      } else {
+        const saved = localStorage.getItem("a1_ref_code");
+        if (saved) setRefCode(saved);
+      }
+    } catch {}
+  }, [urlRef]);
 
   function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -69,10 +86,25 @@ function RegisterPage() {
       .signUp({
         email: parsed.data.email,
         password: parsed.data.password,
-        options: { data: { name: parsed.data.name } },
+        options: {
+          data: {
+            name: parsed.data.name,
+            ...(refCode ? { referred_by: refCode } : {}),
+          },
+        },
       })
-      .then(({ data, error }) => {
+      .then(async ({ data, error }) => {
         if (error) throw error;
+        if (refCode && data?.user?.id) {
+          try {
+            await supabase.from("referrals").insert({
+              referred_user_id: data.user.id,
+              referral_code: refCode,
+              status: "signed_up",
+            });
+            localStorage.removeItem("a1_ref_code");
+          } catch {}
+        }
         if (data?.session) {
           toast.success("Account created successfully! Welcome to A1-TIPSDECK.");
           navigate({ to: "/welcome" });
