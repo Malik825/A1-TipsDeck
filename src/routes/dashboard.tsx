@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth-context";
 import { Check, X, Ticket, ExternalLink, Clock, RotateCcw, Upload, AlertCircle, Trash2, Camera, ShieldCheck, Bell, BellRing, BadgeCheck, Repeat, CreditCard, Copy, Crown, Zap, Loader2 } from "lucide-react";
 import { isTicketValidForPackage, hasUserPurchasedPackage } from "@/lib/ticket-utils";
 import { ReferralCard } from "@/components/referral-card";
+import { LoyaltyPointsCard } from "@/components/loyalty-points-card";
 import { PushAlertButton } from "@/components/pwa-install-banner";
 import { toast } from "sonner";
 
@@ -1373,7 +1374,8 @@ function DashboardPage() {
           </div>
         )}
         {user?.id && (
-          <div className="mt-8">
+          <div className="mt-8 space-y-5">
+            <LoyaltyPointsCard userId={user.id} />
             <ReferralCard userId={user.id} />
           </div>
         )}

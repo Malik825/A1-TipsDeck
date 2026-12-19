@@ -72,7 +72,7 @@ function ReferPage() {
             Refer friends, earn free VIP
           </h1>
           <p className="text-sm sm:text-base text-muted-foreground max-w-2xl m-0 leading-relaxed">
-            Share your personal link with friends who bet on football. For every 3 friends who buy a VIP package, you get a free VIP 1 pass.
+            Share your personal link with friends who bet on football. Earn +25 loyalty points for every friend who buys a VIP package, plus a free VIP 1 pass for every 3 paid referrals.
           </p>
         </section>
 

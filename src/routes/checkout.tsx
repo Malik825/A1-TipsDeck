@@ -3,8 +3,9 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import {
   Check, Copy, Clock, ShieldCheck, Smartphone,
   ArrowRight, Loader2, BadgeCheck, Upload, ImageIcon,
-  Lock, AlertCircle, ArrowLeft, Zap, CheckCircle2, RotateCw,
+  Lock, AlertCircle, ArrowLeft, Zap, CheckCircle2, RotateCw, Award,
 } from "lucide-react";
+import { pointsRequiredForPrice } from "@/components/loyalty-points-card";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth-context";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -766,6 +767,59 @@ function CheckoutPage() {
     },
   });
 
+  // ── Loyalty Points Balance & Redemption ──────────────────────────────────
+  const { data: pointsBalance = 0 } = useQuery<number>({
+    queryKey: ["loyalty_points_balance", user?.id],
+    queryFn: async () => {
+      if (!user) return 0;
+      const { data, error } = await supabase
+        .from("loyalty_points_ledger")
+        .select("points")
+        .eq("user_id", user.id);
+      if (error || !data) return 0;
+      return data.reduce((sum: number, r: any) => sum + Number(r.points || 0), 0);
+    },
+    enabled: !!user,
+  });
+
+  const redeemPointsMutation = useMutation({
+    mutationFn: async () => {
+      if (!user || !pkg) throw new Error("Package not loaded.");
+      const { data, error } = await supabase.rpc("redeem_points_for_package", {
+        p_package_id: pkg.id,
+      });
+      if (error) throw new Error(error.message || "Could not redeem points.");
+      if (!data?.ok) throw new Error(data?.error || "Insufficient points.");
+      return data as { ok: true; package_name: string; points_spent: number; new_balance: number };
+    },
+    onSuccess: (res) => {
+      trackEvent("loyalty_points_redeemed", {
+        package_id: pkg?.id,
+        points_spent: res.points_spent,
+        new_balance: res.new_balance,
+        source: "checkout",
+      });
+      queryClient.invalidateQueries({ queryKey: ["loyalty_points", user?.id] });
+      queryClient.invalidateQueries({ queryKey: ["loyalty_points_balance", user?.id] });
+      queryClient.invalidateQueries({ queryKey: ["user_tickets", user?.id] });
+      showModal({
+        type: "success",
+        title: "Activated with Points",
+        message: `${res.package_name || pkg?.name} is now unlocked using ${res.points_spent} pts. Remaining balance: ${res.new_balance} pts.`,
+        primaryLabel: "Go to Dashboard",
+        onPrimary: () => navigate({ to: "/dashboard" }),
+      });
+      setSuccess(true);
+    },
+    onError: (err: any) => {
+      showModal({
+        type: "error",
+        title: "Points Redemption Failed",
+        message: err?.message || "Could not activate with points.",
+      });
+    },
+  });
+
   // ── Manual Submit ─────────────────────────────────────────────────────────
   const submitMutation = useMutation({
     mutationFn: async () => {
@@ -971,6 +1025,56 @@ function CheckoutPage() {
               </button>
             </div>
           </div>
+
+          {/* Loyalty Points Banner / One-Click Activate */}
+          {pkg && priceGHS > 0 && (() => {
+            const ptsCost = pointsRequiredForPrice(priceGHS);
+            const ptsEarned = Math.max(1, Math.floor(priceGHS));
+            const canPayWithPoints = pointsBalance >= ptsCost;
+
+            return canPayWithPoints ? (
+              <div className="mb-6 rounded-2xl border border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-emerald-600/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                    <Award className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-bold text-slate-900 dark:text-white">
+                      You have {pointsBalance.toLocaleString()} pts — activate {pkg.name} free
+                    </div>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5 m-0">
+                      Spend {ptsCost.toLocaleString()} pts to unlock instantly without Mobile Money or bank transfer.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={redeemPointsMutation.isPending}
+                  onClick={() => redeemPointsMutation.mutate()}
+                  className="shrink-0 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  {redeemPointsMutation.isPending ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Award className="w-4 h-4" />
+                  )}
+                  Activate with {ptsCost.toLocaleString()} pts
+                </button>
+              </div>
+            ) : (
+              <div className="mb-6 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/[0.03] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300">
+                  <Award className="w-4 h-4 text-amber-500 shrink-0" />
+                  <span>
+                    This purchase earns <strong className="text-slate-900 dark:text-white">+{ptsEarned} pts</strong> toward free VIP packages.
+                  </span>
+                </div>
+                <span className="text-slate-500 dark:text-slate-400 tabular-nums font-medium">
+                  Balance: {pointsBalance.toLocaleString()} / {ptsCost.toLocaleString()} pts
+                </span>
+              </div>
+            );
+          })()}
 
           {/* ═════════════════════════════════════════════════════════════════════ */}
           {/* OPTION A: MOOLRE AUTOMATED USSD PROMPT CHECKOUT (Ghana automated)   */}
