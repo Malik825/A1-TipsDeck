@@ -14,9 +14,13 @@ import { hasUserPurchasedPackage } from "@/lib/ticket-utils";
 export const Route = createFileRoute("/predictions")({
   head: () => ({
     meta: [
-      { title: "Today's Predictions — A1-TIPSDECK" },
-      { name: "description", content: "Expert football analytics data and predictions for today's matches." },
+      { title: "Today's Free Football Predictions — A1-TIPSDECK" },
+      { name: "description", content: "Free daily football predictions, match analysis, and verified odds updated daily on A1-TIPSDECK." },
+      { property: "og:title", content: "Today's Free Football Predictions — A1-TIPSDECK" },
+      { property: "og:description", content: "Free daily football predictions, match analysis, and verified odds updated daily." },
+      { property: "og:url", content: "https://www.a1-tipsdeck.com/predictions" },
     ],
+    links: [{ rel: "canonical", href: "https://www.a1-tipsdeck.com/predictions" }],
   }),
   component: PredictionsPage,
 });

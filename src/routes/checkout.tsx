@@ -10,6 +10,7 @@ import { useAuth } from "@/lib/auth-context";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { SiteHeader } from "@/components/site-header";
 import { detectUserCurrency } from "@/lib/currency";
+import { trackEvent } from "@/lib/posthog";
 import {
   InputOTP,
   InputOTPGroup,
@@ -35,6 +36,7 @@ export const Route = createFileRoute("/checkout")({
     meta: [
       { title: "Checkout — A1-TIPSDECK" },
       { name: "description", content: "Complete your purchase securely via Mobile Money." },
+      { name: "robots", content: "noindex, nofollow" },
     ],
   }),
   component: CheckoutPage,
@@ -609,6 +611,11 @@ function CheckoutPage() {
       setOtpRequired(false);
       setPromptSent(true);
       if (data.reference) setActiveRef(data.reference);
+      trackEvent("momo_prompt_sent", {
+        package_id: pkg?.id,
+        amount_ghs: priceGHS,
+        channel: moolreChannel,
+      });
       try {
         localStorage.setItem("a1_momo_phone", moolrePhone.trim());
       } catch { }
@@ -668,6 +675,11 @@ function CheckoutPage() {
       setOtpRequired(false);
       setPromptSent(true);
       if (data.reference) setActiveRef(data.reference);
+      trackEvent("momo_otp_verified", {
+        package_id: pkg?.id,
+        amount_ghs: priceGHS,
+        channel: moolreChannel,
+      });
       try {
         localStorage.setItem("a1_momo_phone", moolrePhone.trim());
       } catch { }
