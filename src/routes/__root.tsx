@@ -4,6 +4,7 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
+  useRouterState,
   HeadContent,
   Scripts,
   type ErrorComponentProps,
@@ -23,6 +24,28 @@ import { AuthProvider, useAuth } from "@/lib/auth-context";
 import { supabase } from "@/lib/supabase";
 import { ThemeProvider } from "@/lib/theme-provider";
 import { PageTransition } from "@/components/page-transition";
+import { initPostHog, capturePageview, identifyUser, resetUser } from "@/lib/posthog";
+
+const SITE_URL = "https://www.a1-tipsdeck.com";
+
+const STRUCTURED_DATA = JSON.stringify({
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      name: "A1-TIPSDECK",
+      url: SITE_URL,
+      logo: `${SITE_URL}/favicon.jpg`,
+    },
+    {
+      "@type": "WebSite",
+      name: "A1-TIPSDECK",
+      url: SITE_URL,
+      description:
+        "Daily free football predictions, verified VIP betting packages, and SportyBet booking codes for Ghana and Nigeria.",
+    },
+  ],
+});
 
 function NotFoundComponent() {
   return (
@@ -89,27 +112,45 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
   head: () => ({
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0" },
-      { title: "A1-TIPSDECK — Premium Sports Analytics & Predictions" },
+      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      { title: "A1-TIPSDECK — Daily Football Predictions & VIP Booking Codes" },
       {
         name: "description",
-        content: "Daily free and VIP sports analytics with expert analysis.",
+        content:
+          "Free daily football predictions, high-accuracy VIP packages, and verified SportyBet booking codes for Ghana and Nigeria.",
       },
+      {
+        name: "keywords",
+        content:
+          "football predictions, VIP betting tips, SportyBet booking codes, Ghana football tips, Nigeria football predictions, daily soccer tips, A1-TIPSDECK",
+      },
+      { name: "robots", content: "index, follow" },
+      { name: "google-site-verification", content: "RgnQgNLN5oLW9t1igoPwhPJhKPYe56nApVhe9_0WeJM" },
+      { name: "theme-color", content: "#047857" },
       { name: "author", content: "A1-TIPSDECK" },
-      { property: "og:title", content: "A1-TIPSDECK — Premium Sports Analytics" },
+      { property: "og:site_name", content: "A1-TIPSDECK" },
+      { property: "og:locale", content: "en_US" },
+      { property: "og:title", content: "A1-TIPSDECK — Daily Football Predictions & VIP Booking Codes" },
       {
         property: "og:description",
-        content: "Daily free and VIP sports analytics with expert analysis.",
+        content:
+          "Free daily football predictions, high-accuracy VIP packages, and verified SportyBet booking codes for Ghana and Nigeria.",
       },
-      { property: "og:image", content: "https://a1-tipsdeck.com/og-image.jpg" },
-      { property: "og:url", content: "https://a1-tipsdeck.com" },
+      { property: "og:image", content: `${SITE_URL}/og-image.jpg` },
+      { property: "og:url", content: SITE_URL },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:site", content: "@A1TipsDeck" },
-      { name: "twitter:image", content: "https://a1-tipsdeck.com/og-image.jpg" },
+      { name: "twitter:title", content: "A1-TIPSDECK — Daily Football Predictions & VIP Booking Codes" },
+      {
+        name: "twitter:description",
+        content:
+          "Free daily football predictions, high-accuracy VIP packages, and verified SportyBet booking codes.",
+      },
+      { name: "twitter:image", content: `${SITE_URL}/og-image.jpg` },
     ],
     links: [
-      { rel: "canonical", href: "https://a1-tipsdeck.com" },
+      { rel: "canonical", href: SITE_URL },
       { rel: "stylesheet", href: appCss },
       { rel: "stylesheet", href: dashboardCss },
       { rel: "icon", href: "/favicon.jpg", type: "image/jpeg" },
@@ -133,6 +174,10 @@ function RootShell({ children }: { children: ReactNode }) {
     <html lang="en" className="bg-background">
       <head>
         <HeadContent />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: STRUCTURED_DATA }}
+        />
       </head>
       <body>
         {children}
@@ -372,6 +417,33 @@ function MobileNav() {
   );
 }
 
+function PostHogTracker() {
+  const { user } = useAuth();
+  const href = useRouterState({ select: (s) => s.location.href });
+
+  useEffect(() => {
+    initPostHog();
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    capturePageview(window.location.origin + href);
+  }, [href]);
+
+  useEffect(() => {
+    if (user?.id) {
+      identifyUser(user.id, {
+        email: user.email,
+        name: user.user_metadata?.full_name || user.user_metadata?.name,
+      });
+    } else {
+      resetUser();
+    }
+  }, [user?.id, user?.email]);
+
+  return null;
+}
+
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
 
@@ -379,6 +451,7 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <ThemeProvider defaultTheme="light">
         <AuthProvider>
+          <PostHogTracker />
           <PageTransition>
             {/* pb-20 on mobile prevents content from hiding under the fixed bottom nav */}
             <div className="pb-20 lg:pb-0">

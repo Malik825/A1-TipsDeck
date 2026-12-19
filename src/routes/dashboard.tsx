@@ -14,6 +14,7 @@ export const Route = createFileRoute("/dashboard")({
     meta: [
       { title: "My Dashboard — A1-TIPSDECK" },
       { name: "description", content: "View your purchased VIP packages and booking codes." },
+      { name: "robots", content: "noindex, nofollow" },
     ],
   }),
   component: DashboardPage,

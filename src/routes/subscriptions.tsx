@@ -20,8 +20,12 @@ export const Route = createFileRoute("/subscriptions")({
   head: () => ({
     meta: [
       { title: "Monthly VIP Subscriptions — A1-TIPSDECK" },
-      { name: "description", content: "Subscribe monthly to unlock all VIP and VVIP packages in the games. High odds, booking codes, and replacement game protection included." },
+      { name: "description", content: "Subscribe monthly to unlock all VIP and VVIP football packages with daily SportyBet booking codes and replacement game protection." },
+      { property: "og:title", content: "Monthly VIP Subscriptions — A1-TIPSDECK" },
+      { property: "og:description", content: "Continuous 30-day access to daily VIP & VVIP football predictions and booking codes." },
+      { property: "og:url", content: "https://www.a1-tipsdeck.com/subscriptions" },
     ],
+    links: [{ rel: "canonical", href: "https://www.a1-tipsdeck.com/subscriptions" }],
   }),
   component: SubscriptionsPage,
 });

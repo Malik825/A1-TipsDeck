@@ -13,9 +13,13 @@ import { hasUserPurchasedPackage } from "@/lib/ticket-utils";
 export const Route = createFileRoute("/vip")({
   head: () => ({
     meta: [
-      { title: "VIP Packages — A1-TIPSDECK" },
-      { name: "description", content: "Premium VIP prediction packages with expert selections. Purchase to reveal the booking code." },
+      { title: "VIP Football Packages & SportyBet Booking Codes — A1-TIPSDECK" },
+      { name: "description", content: "Unlock daily VIP, VVIP, and Supreme VVIP football predictions with verified SportyBet booking codes. Instant Mobile Money & bank transfer." },
+      { property: "og:title", content: "VIP Football Packages — A1-TIPSDECK" },
+      { property: "og:description", content: "Daily VIP & VVIP football tips with ready-to-copy SportyBet booking codes." },
+      { property: "og:url", content: "https://www.a1-tipsdeck.com/vip" },
     ],
+    links: [{ rel: "canonical", href: "https://www.a1-tipsdeck.com/vip" }],
   }),
   component: VipPage,
 });

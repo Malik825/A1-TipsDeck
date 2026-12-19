@@ -8,6 +8,12 @@ import { useQuery } from "@tanstack/react-query";
 import { Logo } from "@/components/logo";
 
 export const Route = createFileRoute("/admin")({
+  head: () => ({
+    meta: [
+      { title: "Admin — A1-TIPSDECK" },
+      { name: "robots", content: "noindex, nofollow" },
+    ],
+  }),
   component: AdminLayout,
 });
 
