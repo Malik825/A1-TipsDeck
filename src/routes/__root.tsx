@@ -13,7 +13,7 @@ import {
 import { useEffect, useState, type ReactNode } from "react";
 import {
   Home, Target, Crown, User, LayoutDashboard,
-  CreditCard, Settings, LogOut, X, ChevronRight, Repeat,
+  CreditCard, Settings, LogOut, X, ChevronRight, Repeat, Gift,
 } from "lucide-react";
 
 import appCss from "../styles.css?url";
@@ -304,6 +304,12 @@ function AccountDrawer({ open, onClose }: { open: boolean; onClose: () => void }
             label="VIP Subscriptions"
             description="Unlimited monthly packages"
             onClick={() => go("/subscriptions")}
+          />
+          <DrawerItem
+            icon={<Gift className="w-[18px] h-[18px] text-emerald-600 dark:text-emerald-400" />}
+            label="Refer & Earn"
+            description="Invite 3 friends for free VIP"
+            onClick={() => go("/refer")}
           />
           <DrawerItem
             icon={<Settings className="w-[18px] h-[18px]" />}

@@ -19,6 +19,7 @@ import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as PredictionsRouteImport } from './routes/predictions'
 import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as ReferRouteImport } from './routes/refer'
 import { Route as RefundRouteImport } from './routes/refund'
 import { Route as RegisterRouteImport } from './routes/register'
 import { Route as SubscriptionsRouteImport } from './routes/subscriptions'
@@ -83,6 +84,11 @@ const PredictionsRoute = PredictionsRouteImport.update({
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReferRoute = ReferRouteImport.update({
+  id: '/refer',
+  path: '/refer',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RefundRoute = RefundRouteImport.update({
@@ -172,6 +178,7 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/predictions': typeof PredictionsRoute
   '/privacy': typeof PrivacyRoute
+  '/refer': typeof ReferRoute
   '/refund': typeof RefundRoute
   '/register': typeof RegisterRoute
   '/subscriptions': typeof SubscriptionsRoute
@@ -198,6 +205,7 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/predictions': typeof PredictionsRoute
   '/privacy': typeof PrivacyRoute
+  '/refer': typeof ReferRoute
   '/refund': typeof RefundRoute
   '/register': typeof RegisterRoute
   '/subscriptions': typeof SubscriptionsRoute
@@ -226,6 +234,7 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/predictions': typeof PredictionsRoute
   '/privacy': typeof PrivacyRoute
+  '/refer': typeof ReferRoute
   '/refund': typeof RefundRoute
   '/register': typeof RegisterRoute
   '/subscriptions': typeof SubscriptionsRoute
@@ -255,6 +264,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/predictions'
     | '/privacy'
+    | '/refer'
     | '/refund'
     | '/register'
     | '/subscriptions'
@@ -281,6 +291,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/predictions'
     | '/privacy'
+    | '/refer'
     | '/refund'
     | '/register'
     | '/subscriptions'
@@ -308,6 +319,7 @@ export interface FileRouteTypes {
     | '/login'
     | '/predictions'
     | '/privacy'
+    | '/refer'
     | '/refund'
     | '/register'
     | '/subscriptions'
@@ -336,6 +348,7 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   PredictionsRoute: typeof PredictionsRoute
   PrivacyRoute: typeof PrivacyRoute
+  ReferRoute: typeof ReferRoute
   RefundRoute: typeof RefundRoute
   RegisterRoute: typeof RegisterRoute
   SubscriptionsRoute: typeof SubscriptionsRoute
@@ -415,6 +428,13 @@ declare module '@tanstack/react-router' {
       path: '/privacy'
       fullPath: '/privacy'
       preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/refer': {
+      id: '/refer'
+      path: '/refer'
+      fullPath: '/refer'
+      preLoaderRoute: typeof ReferRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/refund': {
@@ -560,6 +580,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   PredictionsRoute: PredictionsRoute,
   PrivacyRoute: PrivacyRoute,
+  ReferRoute: ReferRoute,
   RefundRoute: RefundRoute,
   RegisterRoute: RegisterRoute,
   SubscriptionsRoute: SubscriptionsRoute,

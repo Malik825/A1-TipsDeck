@@ -2,7 +2,7 @@ import React from "react";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
 import { Logo } from "@/components/logo";
-import { LogOut, ChevronDown, User, LayoutDashboard, Settings, Home, Target, Crown, Info, Repeat } from "lucide-react";
+import { LogOut, ChevronDown, User, LayoutDashboard, Settings, Home, Target, Crown, Info, Repeat, Gift } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { supabase } from "@/lib/supabase";
 import { useQuery } from "@tanstack/react-query";
@@ -17,10 +17,10 @@ import {
 
 const nav = [
   { label: "Home", to: "/" },
-  { label: "Analytics", to: "/predictions" },
-  { label: "VIP Access", to: "/vip" },
+  { label: "Predictions", to: "/predictions" },
+  { label: "VIP", to: "/vip" },
   { label: "Subscriptions", to: "/subscriptions" },
-  { label: "About Us", to: "/about" },
+  { label: "Refer & Earn", to: "/refer" },
   { label: "Contact", to: "/contact" },
 ] as const;
 
@@ -132,6 +132,12 @@ export function SiteHeader() {
                     <Link to="/subscriptions" className="cursor-pointer flex items-center">
                       <Repeat className="mr-2 size-4 text-emerald-500" />
                       VIP Subscriptions
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild>
+                    <Link to="/refer" className="cursor-pointer flex items-center">
+                      <Gift className="mr-2 size-4 text-emerald-600 dark:text-emerald-400" />
+                      Refer &amp; Earn
                     </Link>
                   </DropdownMenuItem>
                   {isAdmin && (
