@@ -712,40 +712,12 @@ function CheckoutPage() {
     },
   });
 
-  // ── Test Mode Simulated Approval ──────────────────────────────────────────
+  // ── Test Mode Simulated Approval (Disabled client-side for security) ──────
   const simulateApprovalMutation = useMutation({
     mutationFn: async () => {
-      if (!activeRef || !user || !pkg) throw new Error("No active reference");
-
-      // Update manual payment to approved
-      await supabase
-        .from("manual_payments")
-        .update({ status: "approved" })
-        .eq("reference_code", activeRef);
-
-      // Create ticket
-      const ticketId = `ticket_sim_${Date.now()}`;
-      await supabase.from("user_tickets").insert({
-        id: ticketId,
-        user_id: user.id,
-        package_id: pkg.id,
-        payment_ref: activeRef,
-      });
-
-      // If subscription, activate
-      if (isSubscription) {
-        const subType = pkgId.replace("sub_", "");
-        const exp = new Date();
-        exp.setDate(exp.getDate() + 30);
-        await supabase.from("subscriptions").insert({
-          user_id: user.id,
-          subscription_type: subType,
-          status: "active",
-          amount_paid: priceGHS,
-          payment_ref: activeRef,
-          expires_at: exp.toISOString(),
-        });
-      }
+      throw new Error(
+        "Client-side payment simulation is disabled for security. Access is granted strictly after server-verified payment or admin approval."
+      );
     },
     onSuccess: () => {
       showModal({

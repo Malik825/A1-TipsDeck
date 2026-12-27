@@ -136,8 +136,8 @@ function DashboardPage() {
     queryKey: ["public_recovery_package"],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("vip_packages")
-        .select("*")
+        .from("secure_vip_packages")
+        .select("id, name, price, availability_status, result_status, booking_code, combined_odds, expires_at, updated_at, target_packages")
         .eq("id", "recovery")
         .maybeSingle();
       if (error) return null;
@@ -382,16 +382,26 @@ function DashboardPage() {
   });
 
   const { data: vipSelections = [] } = useQuery({
-    queryKey: ["vip_package_fixtures"],
+    queryKey: ["secure_vip_package_fixtures"],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("vip_package_fixtures")
-        .select(`
-          id, package_id, fixture_id, prediction, odds, result_status,
-          fixtures (id, home_team, away_team, competition, match_time, match_date_iso)
-        `);
+        .from("secure_vip_package_fixtures")
+        .select("id, package_id, fixture_id, prediction, odds, result_status, home_team, away_team, competition, match_time, match_date_iso, sport");
       if (error) throw error;
-      return data || [];
+      return (data || []).map((row: any) => ({
+        ...row,
+        fixtures: row.home_team
+          ? {
+              id: row.fixture_id,
+              home_team: row.home_team,
+              away_team: row.away_team,
+              competition: row.competition,
+              match_time: row.match_time,
+              match_date_iso: row.match_date_iso,
+              sport: row.sport,
+            }
+          : null,
+      }));
     },
   });
 
