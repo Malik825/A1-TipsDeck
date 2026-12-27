@@ -38,10 +38,10 @@ export function BookingCodesSection({ hideWhenEmpty = false, freeBetCode, freeBe
   });
 
   const { data: vipSelections = [] } = useQuery({
-    queryKey: ["vip_package_fixtures"],
+    queryKey: ["secure_vip_package_fixtures"],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("vip_package_fixtures")
+        .from("secure_vip_package_fixtures")
         .select("id, package_id, fixture_id, prediction, odds");
       if (error) throw error;
       return data || [];
