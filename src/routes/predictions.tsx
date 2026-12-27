@@ -206,7 +206,7 @@ function PredictionsPage() {
     queryKey: ["public_vip_packages"],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("vip_packages")
+        .from("secure_vip_packages")
         .select("*")
         .in("availability_status", ["available", "sold_out"])
         .neq("id", "recovery")
