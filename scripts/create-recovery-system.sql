@@ -23,9 +23,8 @@ ALTER TABLE public.vip_packages ADD COLUMN IF NOT EXISTS target_packages TEXT DE
 ALTER TABLE public.vip_packages ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
 ALTER TABLE public.vip_packages ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ;
 
--- Ensure public access to vip_packages
-ALTER TABLE public.vip_packages DISABLE ROW LEVEL SECURITY;
-GRANT ALL ON public.vip_packages TO anon, authenticated, service_role;
+-- VIP packages are strictly locked via scripts/lock-vip-access-rls.sql
+ALTER TABLE public.vip_packages ENABLE ROW LEVEL SECURITY;
 
 -- 2. Seed recovery package
 INSERT INTO public.vip_packages (id, name, price, availability_status, result_status, is_published, target_packages)
@@ -54,9 +53,9 @@ CREATE TABLE IF NOT EXISTS public.recovery_requests (
   CONSTRAINT unique_user_ticket_recovery UNIQUE (user_id, ticket_id)
 );
 
--- Ensure permissions (disable RLS to match existing project conventions)
-ALTER TABLE public.recovery_requests DISABLE ROW LEVEL SECURITY;
-GRANT ALL ON public.recovery_requests TO anon, authenticated, service_role;
+-- Strict RLS enforced (see scripts/lock-security-hardening.sql)
+ALTER TABLE public.recovery_requests ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.recovery_requests FROM anon;
 
 -- 4. Ensure payment-proofs bucket is ready
 INSERT INTO storage.buckets (id, name, public)
