@@ -1,9 +1,10 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "npm:@supabase/supabase-js@2";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
     "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
 // Full browser fingerprint — mimics Chrome 120 on Windows
@@ -69,13 +70,54 @@ async function getTrackingCookies(): Promise<string> {
   }
 }
 
-serve(async (req) => {
+Deno.serve(async (req: Request) => {
   // Handle CORS preflight
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
 
+  if (req.method !== "POST") {
+    return new Response("Method not allowed", { status: 405, headers: corsHeaders });
+  }
+
   try {
+    // ── Admin-only guard (prevents open-proxy abuse) ─────────────────────────
+    const authHeader = req.headers.get("Authorization");
+    if (!authHeader) {
+      return new Response(JSON.stringify({ error: "Unauthorized" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const supabaseUrl = Deno.env.get("SUPABASE_URL") || Deno.env.get("VITE_SUPABASE_URL")!;
+    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey);
+    const { data: { user }, error: authError } = await supabaseAdmin.auth.getUser(
+      authHeader.replace("Bearer ", "")
+    );
+    if (authError || !user) {
+      return new Response(JSON.stringify({ error: "Invalid session" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const { data: profile } = await supabaseAdmin
+      .from("profiles")
+      .select("role")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    const ADMIN_ROLES = ["admin", "superadmin", "super-admin", "super_admin"];
+    const role = String(user.app_metadata?.role || profile?.role || "").toLowerCase().trim();
+    if (!ADMIN_ROLES.includes(role)) {
+      return new Response(JSON.stringify({ error: "Forbidden: admin only" }), {
+        status: 403,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     const { shareCode } = await req.json();
 
     if (!shareCode || typeof shareCode !== "string") {
@@ -89,6 +131,15 @@ serve(async (req) => {
     }
 
     const cleanCode = shareCode.replace(/\s/g, "").toUpperCase();
+    if (!/^[A-Z0-9]{4,16}$/.test(cleanCode)) {
+      return new Response(
+        JSON.stringify({ error: "Invalid booking code format" }),
+        {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        }
+      );
+    }
     console.log("[sportybet-proxy] Querying code:", cleanCode);
 
     // ── Step 1: get unauthenticated tracking cookies ──────────────────────────

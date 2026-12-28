@@ -61,9 +61,7 @@ function LoginPage() {
         const ADMIN_ROLES = ["admin", "superadmin", "super-admin", "super_admin"];
         const checkRole = (r?: any) => Boolean(r && typeof r === "string" && ADMIN_ROLES.includes(r.toLowerCase().trim()));
 
-        let isAdminUser =
-          checkRole(data.user?.app_metadata?.role) ||
-          checkRole(data.user?.user_metadata?.role);
+        let isAdminUser = checkRole(data.user?.app_metadata?.role);
 
         if (!isAdminUser && data.user?.id) {
           try {

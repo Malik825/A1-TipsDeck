@@ -164,7 +164,7 @@ function HomePage() {
     queryKey: ["daily_settings"],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("daily_settings")
+        .from("secure_daily_settings")
         .select("*")
         .eq("status", "available")
         .order("date", { ascending: false })

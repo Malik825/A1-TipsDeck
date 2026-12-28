@@ -5,20 +5,53 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function stripHeaderBreaks(value: string): string {
+  return value.replace(/[\r\n]+/g, " ").trim();
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
 
-  try {
-    const { name, email, subject, message } = await req.json();
+  if (req.method !== "POST") {
+    return new Response("Method not allowed", { status: 405, headers: corsHeaders });
+  }
 
-    if (!name || !email || !message) {
+  try {
+    const raw = await req.json();
+    const rawName = stripHeaderBreaks(String(raw.name || "")).slice(0, 120);
+    const rawEmail = stripHeaderBreaks(String(raw.email || "")).slice(0, 200);
+    const rawSubject = stripHeaderBreaks(String(raw.subject || "General Inquiry")).slice(0, 160);
+    const rawMessage = String(raw.message || "").trim().slice(0, 5000);
+
+    if (!rawName || !rawEmail || !rawMessage) {
       return new Response(
         JSON.stringify({ error: "Name, email, and message are required." }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+      return new Response(
+        JSON.stringify({ error: "Please provide a valid email address." }),
+        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      );
+    }
+
+    const name = escapeHtml(rawName);
+    const email = escapeHtml(rawEmail);
+    const subject = escapeHtml(rawSubject);
+    const message = escapeHtml(rawMessage);
 
     const resendApiKey = Deno.env.get("RESEND_API_KEY");
     const recipient = Deno.env.get("CONTACT_NOTIFICATION_EMAIL") || "aone1group00@gmail.com";
@@ -46,7 +79,7 @@ serve(async (req) => {
         <div style="background: #f8fafc; border-radius: 8px; padding: 16px; margin-bottom: 20px;">
           <p style="margin: 0 0 8px; font-size: 14px; color: #334155;"><strong>Sender:</strong> ${name}</p>
           <p style="margin: 0 0 8px; font-size: 14px; color: #334155;"><strong>Email:</strong> <a href="mailto:${email}" style="color: #16a34a; text-decoration: underline;">${email}</a></p>
-          <p style="margin: 0; font-size: 14px; color: #334155;"><strong>Subject:</strong> ${subject || "General Inquiry"}</p>
+          <p style="margin: 0; font-size: 14px; color: #334155;"><strong>Subject:</strong> ${subject}</p>
         </div>
 
         <div style="margin-bottom: 24px;">
@@ -57,7 +90,7 @@ ${message}
         </div>
 
         <div style="border-top: 1px solid #e2e8f0; padding-top: 16px; font-size: 12px; color: #94a3b8; text-align: center;">
-          Sent to <strong>${recipient}</strong> via A1-TipsDeck Contact Form &bull; Reply directly to this email to respond to ${name}.
+          Sent to <strong>${escapeHtml(recipient)}</strong> via A1-TipsDeck Contact Form &bull; Reply directly to this email to respond to ${name}.
         </div>
       </div>
     `;
@@ -71,8 +104,8 @@ ${message}
       body: JSON.stringify({
         from: fromEmail,
         to: [recipient],
-        reply_to: email,
-        subject: `[Contact Inquiry] ${subject || "General Inquiry"} — ${name}`,
+        reply_to: rawEmail,
+        subject: `[Contact Inquiry] ${rawSubject} — ${rawName}`,
         html: htmlContent,
       }),
     });

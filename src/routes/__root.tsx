@@ -208,7 +208,7 @@ function AccountDrawer({ open, onClose }: { open: boolean; onClose: () => void }
 
   const ADMIN_ROLES = ["admin", "superadmin", "super-admin", "super_admin"];
   const checkRole = (r?: any) => Boolean(r && typeof r === "string" && ADMIN_ROLES.includes(r.toLowerCase().trim()));
-  const isAdmin = checkRole(profile?.role) || checkRole(user?.app_metadata?.role) || checkRole(user?.user_metadata?.role);
+  const isAdmin = checkRole(profile?.role) || checkRole(user?.app_metadata?.role);
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
