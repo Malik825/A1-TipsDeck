@@ -163,19 +163,9 @@ Deno.serve(async (req: Request) => {
     // ── Re-verify transaction directly with Moolre API (prevents forged webhooks!) ──
     const { data: dbSettings } = await supabaseAdmin
       .from("admin_settings")
-      .select("moolre_api_user, moolre_pub_key, moolre_account_number, moolre_webhook_secret")
+      .select("moolre_api_user, moolre_pub_key, moolre_account_number")
       .eq("id", 1)
       .maybeSingle();
-
-    const webhookSecret = dbSettings?.moolre_webhook_secret || Deno.env.get("MOOLRE_WEBHOOK_SECRET") || "";
-    const providedSig = req.headers.get("x-moolre-signature") || "";
-    if (webhookSecret && providedSig && providedSig !== webhookSecret) {
-      console.error("Invalid Moolre webhook secret header");
-      return new Response(JSON.stringify({ error: "Invalid webhook signature" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
 
     const apiUser = dbSettings?.moolre_api_user || Deno.env.get("MOOLRE_API_USER") || "";
     const pubKey = dbSettings?.moolre_pub_key || Deno.env.get("MOOLRE_PUB_KEY") || "";
