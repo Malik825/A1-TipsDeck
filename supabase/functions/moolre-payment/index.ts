@@ -80,23 +80,58 @@ Deno.serve(async (req: Request) => {
       sub_vip3: 70,
     };
 
-    const resolveExpectedPrice = async (pkgId: string): Promise<number | null> => {
+    const resolvePackageForCheckout = async (
+      pkgId: string
+    ): Promise<{ price: number | null; openForSale: boolean; reason?: string }> => {
+      if (pkgId === "recovery") {
+        return { price: null, openForSale: false, reason: "Recovery packages cannot be purchased." };
+      }
       if (pkgId.startsWith("sub_")) {
         const { data: subPlan } = await supabaseAdmin
           .from("subscription_plans")
-          .select("price")
+          .select("price, is_active")
           .eq("id", pkgId)
           .maybeSingle();
-        if (subPlan && Number(subPlan.price) > 0) return Number(subPlan.price);
-        return FALLBACK_SUB_PRICES[pkgId] ?? null;
+        if (subPlan) {
+          if (subPlan.is_active === false) {
+            return { price: Number(subPlan.price), openForSale: false, reason: "This subscription plan is currently unavailable." };
+          }
+          if (Number(subPlan.price) > 0) {
+            return { price: Number(subPlan.price), openForSale: true };
+          }
+        }
+        const fallbackPrice = FALLBACK_SUB_PRICES[pkgId] ?? null;
+        return { price: fallbackPrice, openForSale: fallbackPrice !== null };
       }
       const { data: vipPkg } = await supabaseAdmin
         .from("vip_packages")
-        .select("price")
+        .select("price, availability_status, result_status, expires_at")
         .eq("id", pkgId)
         .maybeSingle();
-      if (vipPkg && Number(vipPkg.price) > 0) return Number(vipPkg.price);
-      return null;
+      if (!vipPkg) {
+        return { price: null, openForSale: false, reason: "Package not found." };
+      }
+      if (vipPkg.availability_status !== "available") {
+        const label =
+          vipPkg.availability_status === "sold_out"
+            ? "This package is sold out and no longer accepting payments."
+            : vipPkg.availability_status === "expired"
+              ? "This package has expired and is no longer accepting payments."
+              : "This package is not currently available for purchase.";
+        return { price: Number(vipPkg.price), openForSale: false, reason: label };
+      }
+      if (vipPkg.result_status && vipPkg.result_status !== "pending") {
+        return { price: Number(vipPkg.price), openForSale: false, reason: "This package has already been settled." };
+      }
+      if (vipPkg.expires_at && new Date(vipPkg.expires_at).getTime() < Date.now()) {
+        return { price: Number(vipPkg.price), openForSale: false, reason: "This package has expired." };
+      }
+      return { price: Number(vipPkg.price) > 0 ? Number(vipPkg.price) : null, openForSale: Number(vipPkg.price) > 0 };
+    };
+
+    const resolveExpectedPrice = async (pkgId: string): Promise<number | null> => {
+      const info = await resolvePackageForCheckout(pkgId);
+      return info.price;
     };
 
     const ADMIN_ROLES = ["admin", "superadmin", "super-admin", "super_admin"];
@@ -649,8 +684,18 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    // Authoritative server-side price lookup (NEVER trust client-supplied amount!)
-    const serverAmount = await resolveExpectedPrice(String(packageId));
+    // Authoritative server-side price & availability lookup (NEVER trust client-supplied amount or open tabs!)
+    const checkoutPkg = await resolvePackageForCheckout(String(packageId));
+    if (!checkoutPkg.openForSale) {
+      return new Response(
+        JSON.stringify({ error: checkoutPkg.reason || "This package is no longer available for purchase." }),
+        {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        }
+      );
+    }
+    const serverAmount = checkoutPkg.price;
     if (serverAmount === null || serverAmount <= 0) {
       return new Response(JSON.stringify({ error: "Invalid package or price not available for checkout" }), {
         status: 400,
