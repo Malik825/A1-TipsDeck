@@ -33,7 +33,9 @@ Deno.serve(async (req: Request) => {
     }
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL") || Deno.env.get("VITE_SUPABASE_URL")!;
-    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    const serviceRoleKey =
+      Deno.env.get("SUPABASE_SECRET_KEY") ||
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey);
 
     // Verify authenticated user
@@ -55,10 +57,10 @@ Deno.serve(async (req: Request) => {
       .eq("id", 1)
       .maybeSingle();
 
-    const apiUser = dbSettings?.moolre_api_user || Deno.env.get("MOOLRE_API_USER") || "a1tipsdeck";
-    const pubKey = dbSettings?.moolre_pub_key || Deno.env.get("MOOLRE_PUB_KEY") || "";
-    const secretKey = dbSettings?.moolre_secret_key || Deno.env.get("MOOLRE_SECRET_KEY") || "";
-    const accountNumber = dbSettings?.moolre_account_number || Deno.env.get("MOOLRE_ACCOUNT_NUMBER") || "";
+    const apiUser = String(dbSettings?.moolre_api_user || Deno.env.get("MOOLRE_API_USER") || "a1tipsdeck").trim();
+    const pubKey = String(dbSettings?.moolre_pub_key || Deno.env.get("MOOLRE_PUB_KEY") || "").trim();
+    const secretKey = String(dbSettings?.moolre_secret_key || Deno.env.get("MOOLRE_SECRET_KEY") || "").trim();
+    const accountNumber = String(dbSettings?.moolre_account_number || Deno.env.get("MOOLRE_ACCOUNT_NUMBER") || "").trim();
     const testMode = dbSettings?.moolre_test_mode !== undefined ? Boolean(dbSettings.moolre_test_mode) : false;
 
     // Server-side fallback prices matching checkout.tsx (only used if subscription_plans table lacks the row)
@@ -769,7 +771,7 @@ Deno.serve(async (req: Request) => {
       channel: Number(channelId),
       currency: "GHS",
       payer: cleanPhone,
-      amount: serverAmount.toFixed(2),
+      amount: String(serverAmount),
       externalref: txReference,
       accountnumber: accountNumber,
       reference: `A1-TipsDeck VIP (${packageId})`,
@@ -785,11 +787,8 @@ Deno.serve(async (req: Request) => {
     let moolreData = await callMoolre(requestBody);
 
     // ── OTP Required (TP14) ───────────────────────────────────────────────────
-    if (
-      moolreData.code === OTP_REQUIRED_CODE ||
-      moolreData.code === 14 ||
-      moolreData.code === "14"
-    ) {
+    const moolreCode = String(moolreData?.code || "").trim().toUpperCase();
+    if (moolreCode === OTP_REQUIRED_CODE || moolreCode === "14") {
       return new Response(
         JSON.stringify({
           otpRequired: true,
@@ -804,7 +803,7 @@ Deno.serve(async (req: Request) => {
     // Moolre's TP17 ONLY verifies the phone OTP — it does NOT push the MoMo PIN
     // prompt yet. A follow-up call WITHOUT otpcode is required to trigger TR099.
     let finalTxRef = txReference;
-    if (moolreData?.code === OTP_VERIFIED_CODE || moolreData?.code === "TP17") {
+    if (moolreCode === OTP_VERIFIED_CODE) {
       console.log("OTP verified (TP17) — triggering USSD PIN prompt...");
       moolreData = await callMoolre({
         ...baseRequestBody,
@@ -812,8 +811,9 @@ Deno.serve(async (req: Request) => {
       });
 
       // If Moolre rejects the reused externalref with TP13, retry once with a fresh unique ref
+      const retryCode = String(moolreData?.code || "").trim().toUpperCase();
       const isDuplicateRef =
-        moolreData?.code === "TP13" ||
+        retryCode === "TP13" ||
         (typeof moolreData?.message === "string" &&
           moolreData.message.toLowerCase().includes("must be unique"));
 
@@ -828,21 +828,22 @@ Deno.serve(async (req: Request) => {
     }
 
     // ── Moolre success check ───────────────────────────────────────────────────
-    // TR099 / TR00 / status === 1 = USSD PIN prompt dispatched to payer's phone
+    // Only treat TR099 / TR00 (or status=1 with a non-TP code) as a dispatched USSD PIN prompt
+    const finalCode = String(moolreData?.code || "").trim().toUpperCase();
     const moolreOk =
-      moolreData?.status === 1 ||
-      moolreData?.status === "1" ||
-      moolreData?.code === "TR099" ||
-      moolreData?.code === "TR00";
+      finalCode === "TR099" ||
+      finalCode === "TR00" ||
+      ((moolreData?.status === 1 || moolreData?.status === "1") && !finalCode.startsWith("TP"));
 
     if (!moolreOk) {
       console.error("Moolre API error response:", JSON.stringify(moolreData));
       const errMsg = moolreData?.message
-        ? `Moolre [${moolreData.code || 'ERR'}]: ${moolreData.message}`
+        ? `Moolre [${finalCode || "ERR"}]: ${moolreData.message}`
         : "Could not trigger USSD prompt. Please check your phone number and try again.";
       return new Response(
         JSON.stringify({
           error: errMsg,
+          code: finalCode || null,
           details: moolreData,
         }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
