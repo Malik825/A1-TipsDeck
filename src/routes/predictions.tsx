@@ -111,7 +111,7 @@ function PredictionsPage() {
     queryKey: ["public_admin_settings"],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("admin_settings")
+        .from("public_admin_settings")
         .select("payment_gateway, paystack_public_key, kora_public_key")
         .eq("id", 1)
         .maybeSingle();
@@ -279,7 +279,7 @@ function PredictionsPage() {
     queryKey: ["daily_settings"],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("daily_settings")
+        .from("secure_daily_settings")
         .select("*")
         .eq("status", "available")
         .order("date", { ascending: false })

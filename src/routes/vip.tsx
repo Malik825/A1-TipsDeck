@@ -34,7 +34,7 @@ function VipPage() {
     queryKey: ["public_admin_settings"],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("admin_settings")
+        .from("public_admin_settings")
         .select("payment_gateway, paystack_public_key, kora_public_key")
         .eq("id", 1)
         .maybeSingle();

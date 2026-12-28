@@ -265,7 +265,7 @@ function CheckoutPage() {
     queryKey: ["public_admin_settings"],
     queryFn: async () => {
       const { data } = await supabase
-        .from("admin_settings")
+        .from("public_admin_settings")
         .select("payment_gateway, momo_number, momo_name, momo_network, momo_instructions, moolre_test_mode")
         .eq("id", 1)
         .maybeSingle();

@@ -111,7 +111,6 @@ function AdminLayout() {
 
   const isAdmin =
     checkRole(user?.app_metadata?.role) ||
-    checkRole(user?.user_metadata?.role) ||
     checkRole(profile?.role);
 
   const checkingAuth = isLoading || (!!user && isProfileLoading && !isAdmin);
