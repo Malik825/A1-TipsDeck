@@ -98,7 +98,12 @@ function ContactPage() {
                   </div>
                   <div>
                     <p className="text-sm font-bold text-slate-900 dark:text-white mb-1">Email Support</p>
-                    <a href="mailto:support@a1-tipsdeck.com" className="text-slate-500 dark:text-slate-400 hover:text-green-500 text-sm transition-colors">
+                    <a
+                      href="https://mail.google.com/mail/?view=cm&fs=1&to=emmanuelapp053%40gmail.com&su=A1-TipsDeck+Support"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-slate-500 dark:text-slate-400 hover:text-green-500 text-sm transition-colors"
+                    >
                       support@a1-tipsdeck.com
                     </a>
                   </div>
