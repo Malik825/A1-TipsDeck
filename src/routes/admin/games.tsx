@@ -3,7 +3,7 @@ import { supabase } from "@/lib/supabase";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useState, useEffect, Fragment } from "react";
-import { Edit2, Upload, Plus, ChevronDown, Trash2, RotateCcw } from "lucide-react";
+import { Edit2, Upload, Plus, ChevronDown, Trash2, RotateCcw, MessageSquare } from "lucide-react";
 
 export const Route = createFileRoute("/admin/games")({ component: AdminGamesPage });
 
@@ -41,7 +41,33 @@ function AdminGamesPage() {
   const [freeDailyCode, setFreeDailyCode] = useState("");
   const [freeDailyStatus, setFreeDailyStatus] = useState<"draft" | "available" | "sold_out">("draft");
   const [dailySettingsSaving, setDailySettingsSaving] = useState(false);
+  const [sendingSmsAlert, setSendingSmsAlert] = useState(false);
   const [actionDrawerId, setActionDrawerId] = useState<string | null>(null);
+
+  const handleNotifyAllUsersSms = async () => {
+    const confirmed = window.confirm(
+      "Send a 1-time SMS alert to all registered users that today's games are live?"
+    );
+    if (!confirmed) return;
+
+    setSendingSmsAlert(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("moolre-sms", {
+        body: {
+          audience: "all",
+          message:
+            "A1-TIPSDECK: Today's VIP & Free football predictions are now live! Visit https://www.a1-tipsdeck.com/vip to unlock your booking codes.",
+        },
+      });
+      if (error) throw new Error(error.message);
+      if (data?.error) throw new Error(data.error);
+      toast.success(`SMS alert dispatched to ${data?.dispatched ?? 0} users.`);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to send SMS alert.");
+    } finally {
+      setSendingSmsAlert(false);
+    }
+  };
 
   const queryClient = useQueryClient();
 
@@ -633,6 +659,21 @@ function AdminGamesPage() {
             Manage predictions, VIP packages and results
           </p>
         </div>
+        <button
+          type="button"
+          onClick={handleNotifyAllUsersSms}
+          disabled={sendingSmsAlert}
+          style={{
+            ...btnGreen,
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 8,
+            opacity: sendingSmsAlert ? 0.65 : 1,
+          }}
+        >
+          <MessageSquare size={15} />
+          {sendingSmsAlert ? "Sending SMS..." : "Notify All Users (SMS)"}
+        </button>
       </div>
 
       {/* Ã¢â€â‚¬Ã¢â€â‚¬ Package Tabs Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬ */}
