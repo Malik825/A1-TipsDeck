@@ -1,7 +1,7 @@
 import { createFileRoute, Link, Outlet, useRouterState, useNavigate, redirect } from "@tanstack/react-router";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/lib/auth-context";
-import { LayoutDashboard, CreditCard, Gamepad2, Users, Bell, MessageSquare, Settings, Sun, Moon, Monitor, Menu, X, ChevronLeft, ChevronRight, ShieldCheck } from "lucide-react";
+import { LayoutDashboard, CreditCard, Gamepad2, Users, Bell, MessageSquare, Settings, Sun, Moon, Monitor, Menu, X, ChevronLeft, ChevronRight, ShieldCheck, Headphones } from "lucide-react";
 import { useTheme } from "@/lib/theme-provider";
 import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -23,6 +23,7 @@ const navItems = [
   { label: "Games Control", href: "/admin/games", icon: Gamepad2 },
   { label: "Users", href: "/admin/users", icon: Users },
   { label: "Notifications", href: "/admin/notifications", icon: Bell },
+  { label: "Support", href: "/admin/support", icon: Headphones },
   { label: "SMS", href: "/admin/sms", icon: MessageSquare },
   { label: "Settings", href: "/admin/settings", icon: Settings },
 ];
