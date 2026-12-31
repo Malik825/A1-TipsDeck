@@ -83,12 +83,12 @@ export function CustomerCareButton() {
             </a>
 
             <a
-              href={`mailto:${supportEmail}`}
+              href={`mailto:${supportEmail}?subject=${encodeURIComponent("A1-TipsDeck Support")}`}
               onClick={() => setOpen(false)}
               className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-50 dark:bg-white/5 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors no-underline"
             >
               <Mail className="w-4 h-4 shrink-0" />
-              <span className="truncate">{supportEmail}</span>
+              <span>Support Email</span>
             </a>
 
             <Link
