@@ -24,6 +24,7 @@ import { AuthProvider, useAuth } from "@/lib/auth-context";
 import { supabase } from "@/lib/supabase";
 import { ThemeProvider } from "@/lib/theme-provider";
 import { PageTransition } from "@/components/page-transition";
+import { CustomerCareButton } from "@/components/customer-care-button";
 import { initPostHog, capturePageview, identifyUser, resetUser } from "@/lib/posthog";
 
 const SITE_URL = "https://www.a1-tipsdeck.com";
@@ -459,6 +460,7 @@ function RootComponent() {
             </div>
           </PageTransition>
           <MobileNav />
+          <CustomerCareButton />
           <Toaster />
         </AuthProvider>
       </ThemeProvider>
