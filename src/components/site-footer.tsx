@@ -106,9 +106,21 @@ export function SiteFooter() {
               For support, reach us at:
             </p>
             <a
-              href="https://mail.google.com/mail/?view=cm&fs=1&to=emmanuelapp053%40gmail.com&su=A1-TipsDeck+Support"
-              target="_blank"
-              rel="noopener noreferrer"
+              href={
+                typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+                  ? "mailto:aone1group00@gmail.com?subject=A1-TipsDeck%20Support"
+                  : "https://mail.google.com/mail/?view=cm&fs=1&to=aone1group00%40gmail.com&su=A1-TipsDeck+Support"
+              }
+              target={
+                typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+                  ? undefined
+                  : "_blank"
+              }
+              rel={
+                typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+                  ? undefined
+                  : "noopener noreferrer"
+              }
               style={{ fontSize: 13, color: "var(--primary)", textDecoration: "none", fontWeight: 600 }}
             >
               support@a1-tipsdeck.com
