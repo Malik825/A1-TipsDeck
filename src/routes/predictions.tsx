@@ -869,7 +869,14 @@ function PredictionsPage() {
 
                           {/* Title + status */}
                           <div className="flex justify-between items-start mb-6">
-                            <h2 className="text-2xl font-black m-0 text-slate-900 dark:text-white tracking-tight">{pkg.name}</h2>
+                            <div>
+                              {pkg.id === "three_plus_odds" && (
+                                <div className="mb-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[10px] font-bold uppercase tracking-wider">
+                                  7-Day Pass · Access for 7 days
+                                </div>
+                              )}
+                              <h2 className="text-2xl font-black m-0 text-slate-900 dark:text-white tracking-tight">{pkg.name}</h2>
+                            </div>
                             <div className="flex items-center gap-2">
                               {pkgResult(pkg.id, pkg) !== "pending" && (
                                 <span className={`px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider border flex items-center gap-1 ${
