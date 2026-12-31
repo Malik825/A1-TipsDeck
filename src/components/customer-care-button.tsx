@@ -110,7 +110,12 @@ export function CustomerCareButton() {
     ? `https://wa.me/${rawWhatsapp.startsWith("0") ? "233" + rawWhatsapp.slice(1) : rawWhatsapp}?text=${encodeURIComponent("Hello A1-TipsDeck Support, I need assistance.")}`
     : null;
   const telegramUrl = settings?.telegram_link || "https://t.me/+S6zQhRKDOV02YjJk";
-  const supportEmail = settings?.support_email || "emmanuelapp053@gmail.com";
+  const supportEmail = settings?.support_email || "aone1group00@gmail.com";
+  const isMobileDevice =
+    typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+  const emailHref = isMobileDevice
+    ? `mailto:${supportEmail}?subject=${encodeURIComponent("A1-TipsDeck Support")}`
+    : `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(supportEmail)}&su=${encodeURIComponent("A1-TipsDeck Support")}`;
 
   return (
     <div className="fixed bottom-20 lg:bottom-5 right-4 lg:right-5 z-50 flex flex-col items-end gap-2.5">
@@ -265,9 +270,9 @@ export function CustomerCareButton() {
               </a>
 
               <a
-                href={`https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(supportEmail)}&su=${encodeURIComponent("A1-TipsDeck Support")}`}
-                target="_blank"
-                rel="noopener noreferrer"
+                href={emailHref}
+                target={isMobileDevice ? undefined : "_blank"}
+                rel={isMobileDevice ? undefined : "noopener noreferrer"}
                 className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-50 dark:bg-white/5 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 text-xs font-semibold transition-colors no-underline"
               >
                 <Mail className="w-4 h-4 shrink-0" />
