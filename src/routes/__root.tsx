@@ -24,6 +24,7 @@ import { AuthProvider, useAuth } from "@/lib/auth-context";
 import { supabase } from "@/lib/supabase";
 import { ThemeProvider } from "@/lib/theme-provider";
 import { PageTransition } from "@/components/page-transition";
+import { CustomerCareButton } from "@/components/customer-care-button";
 import { initPostHog, capturePageview, identifyUser, resetUser } from "@/lib/posthog";
 import { PwaInstallBanner } from "@/components/pwa-install-banner";
 
@@ -213,7 +214,7 @@ function AccountDrawer({ open, onClose }: { open: boolean; onClose: () => void }
 
   const ADMIN_ROLES = ["admin", "superadmin", "super-admin", "super_admin"];
   const checkRole = (r?: any) => Boolean(r && typeof r === "string" && ADMIN_ROLES.includes(r.toLowerCase().trim()));
-  const isAdmin = checkRole(profile?.role) || checkRole(user?.app_metadata?.role) || checkRole(user?.user_metadata?.role);
+  const isAdmin = checkRole(profile?.role) || checkRole(user?.app_metadata?.role);
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
@@ -471,6 +472,7 @@ function RootComponent() {
           </PageTransition>
           <MobileNav />
           <PwaInstallBanner />
+          <CustomerCareButton />
           <Toaster />
         </AuthProvider>
       </ThemeProvider>

@@ -33,7 +33,9 @@ Deno.serve(async (req: Request) => {
     }
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL") || Deno.env.get("VITE_SUPABASE_URL")!;
-    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+    const serviceRoleKey =
+      Deno.env.get("SUPABASE_SECRET_KEY") ||
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
     const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey);
 
     // Verify authenticated user
@@ -55,18 +57,96 @@ Deno.serve(async (req: Request) => {
       .eq("id", 1)
       .maybeSingle();
 
-    const apiUser = dbSettings?.moolre_api_user || Deno.env.get("MOOLRE_API_USER") || "a1tipsdeck";
-    let pubKey = dbSettings?.moolre_pub_key || Deno.env.get("MOOLRE_PUB_KEY") || "";
-    const secretKey = dbSettings?.moolre_secret_key || Deno.env.get("MOOLRE_SECRET_KEY") || "";
-    let accountNumber = dbSettings?.moolre_account_number || Deno.env.get("MOOLRE_ACCOUNT_NUMBER") || "";
+    const apiUser = String(dbSettings?.moolre_api_user || Deno.env.get("MOOLRE_API_USER") || "a1tipsdeck").trim();
+    const pubKey = String(dbSettings?.moolre_pub_key || Deno.env.get("MOOLRE_PUB_KEY") || "").trim();
+    const secretKey = String(dbSettings?.moolre_secret_key || Deno.env.get("MOOLRE_SECRET_KEY") || "").trim();
+    const accountNumber = String(dbSettings?.moolre_account_number || Deno.env.get("MOOLRE_ACCOUNT_NUMBER") || "").trim();
     const testMode = dbSettings?.moolre_test_mode !== undefined ? Boolean(dbSettings.moolre_test_mode) : false;
 
-    if (!pubKey || pubKey.includes("77702") || pubKey.includes("AlfdLlid")) {
-      pubKey = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ1c2VyaWQiOjExMDkwOSwid2FsbGV0aWQiOiI3ODMzMSIsImV4cCI6MTk1NjUyNzk5OX0.Dt8M2UCTHgBiQ2kiAlfdLIidIT9LqY8822lsEe4j2Kc";
-    }
-    if (!accountNumber || accountNumber.includes("77702")) {
-      accountNumber = "11090906078331";
-    }
+    // Server-side fallback prices matching checkout.tsx (only used if subscription_plans table lacks the row)
+    const FALLBACK_SUB_PRICES: Record<string, number> = {
+      sub_all_access: 350,
+      sub_supreme_vvip: 280,
+      sub_supreme: 280,
+      sub_vvip_combo: 220,
+      sub_vip_combo: 120,
+      sub_vip_1: 70,
+      sub_vip_2: 70,
+      sub_vvip_1: 130,
+      sub_vvip_2: 130,
+      sub_silver: 100,
+      sub_gold: 180,
+      sub_platinum: 250,
+      sub_vip1: 70,
+      sub_vip2: 70,
+      sub_vip3: 70,
+    };
+
+    const resolvePackageForCheckout = async (
+      pkgId: string
+    ): Promise<{ price: number | null; openForSale: boolean; reason?: string }> => {
+      if (pkgId === "recovery") {
+        return { price: null, openForSale: false, reason: "Recovery packages cannot be purchased." };
+      }
+      if (pkgId.startsWith("sub_")) {
+        const { data: subPlan } = await supabaseAdmin
+          .from("subscription_plans")
+          .select("price, is_active")
+          .eq("id", pkgId)
+          .maybeSingle();
+        if (subPlan) {
+          if (subPlan.is_active === false) {
+            return { price: Number(subPlan.price), openForSale: false, reason: "This subscription plan is currently unavailable." };
+          }
+          if (Number(subPlan.price) > 0) {
+            return { price: Number(subPlan.price), openForSale: true };
+          }
+        }
+        const fallbackPrice = FALLBACK_SUB_PRICES[pkgId] ?? null;
+        return { price: fallbackPrice, openForSale: fallbackPrice !== null };
+      }
+      const { data: vipPkg } = await supabaseAdmin
+        .from("vip_packages")
+        .select("price, availability_status, result_status, expires_at")
+        .eq("id", pkgId)
+        .maybeSingle();
+      if (!vipPkg) {
+        return { price: null, openForSale: false, reason: "Package not found." };
+      }
+      if (vipPkg.availability_status !== "available") {
+        const label =
+          vipPkg.availability_status === "sold_out"
+            ? "This package is sold out and no longer accepting payments."
+            : vipPkg.availability_status === "expired"
+              ? "This package has expired and is no longer accepting payments."
+              : "This package is not currently available for purchase.";
+        return { price: Number(vipPkg.price), openForSale: false, reason: label };
+      }
+      if (vipPkg.result_status && vipPkg.result_status !== "pending") {
+        return { price: Number(vipPkg.price), openForSale: false, reason: "This package has already been settled." };
+      }
+      if (vipPkg.expires_at && new Date(vipPkg.expires_at).getTime() < Date.now()) {
+        return { price: Number(vipPkg.price), openForSale: false, reason: "This package has expired." };
+      }
+      return { price: Number(vipPkg.price) > 0 ? Number(vipPkg.price) : null, openForSale: Number(vipPkg.price) > 0 };
+    };
+
+    const resolveExpectedPrice = async (pkgId: string): Promise<number | null> => {
+      const info = await resolvePackageForCheckout(pkgId);
+      return info.price;
+    };
+
+    const ADMIN_ROLES = ["admin", "superadmin", "super-admin", "super_admin"];
+    const checkIsAdmin = async () => {
+      const jwtRole = String(user.app_metadata?.role || "").toLowerCase().trim();
+      if (ADMIN_ROLES.includes(jwtRole)) return true;
+      const { data: prof } = await supabaseAdmin
+        .from("profiles")
+        .select("role")
+        .eq("id", user.id)
+        .maybeSingle();
+      return ADMIN_ROLES.includes(String(prof?.role || "").toLowerCase().trim());
+    };
 
     // ── ACTION: Check Transaction Status ─────────────────────────────────────────
     if (body.action === "check_status") {
@@ -85,9 +165,37 @@ Deno.serve(async (req: Request) => {
         .eq("reference_code", reference)
         .maybeSingle();
 
+      // IDOR protection: users may only check their own payment references
+      const isAdminCaller = await checkIsAdmin();
+      if (existing && existing.user_id !== user.id && !isAdminCaller) {
+        return new Response(JSON.stringify({ error: "Forbidden" }), {
+          status: 403,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      if (!existing && typeof reference === "string" && reference.startsWith("moolre_")) {
+        const parts = reference.split("_");
+        const refUserHex = parts.length >= 4 ? parts[parts.length - 2] : "";
+        const callerHex = user.id.replace(/-/g, "").toLowerCase();
+        if (refUserHex && refUserHex.toLowerCase() !== callerHex && !isAdminCaller) {
+          return new Response(JSON.stringify({ error: "Forbidden" }), {
+            status: 403,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+      }
+
       if (existing?.status === "approved") {
         return new Response(JSON.stringify({ approved: true, reference }), {
           status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      if (!pubKey || !accountNumber) {
+        return new Response(JSON.stringify({ error: "Moolre credentials are not configured" }), {
+          status: 500,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
@@ -120,7 +228,11 @@ Deno.serve(async (req: Request) => {
 
       if (isSuccessful) {
         const targetUserId = existing?.user_id || user.id;
-        const targetPackageId = existing?.package_id || reference.split("_")[1] || "vip_1";
+        const parsedPkgFromRef =
+          typeof reference === "string" && reference.startsWith("moolre_") && reference.split("_").length >= 4
+            ? reference.split("_").slice(1, reference.split("_").length - 2).join("_")
+            : "vip_1";
+        const targetPackageId = existing?.package_id || parsedPkgFromRef || "vip_1";
         const moolreTxId = String(
           statusData?.data?.transactionid ||
           statusData?.data?.transaction_id ||
@@ -128,7 +240,15 @@ Deno.serve(async (req: Request) => {
           statusData?.data?.thirdpartyref ||
           "moolre_verified"
         );
-        const verifiedAmount = Number(existing?.amount || statusData?.data?.amount || 0);
+        const verifiedAmount = Number(statusData?.data?.amount || existing?.amount || 0);
+        const expectedPrice = await resolveExpectedPrice(targetPackageId);
+        if (expectedPrice !== null && verifiedAmount + 0.01 < expectedPrice) {
+          console.error(`Underpayment detected on check_status: ref=${reference}, paid=${verifiedAmount}, expected=${expectedPrice}`);
+          return new Response(JSON.stringify({ approved: false, error: "Verified amount is less than package price" }), {
+            status: 400,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
 
         if (existing) {
           await supabaseAdmin
@@ -546,23 +666,41 @@ Deno.serve(async (req: Request) => {
     // ── ACTION: Trigger Payment Prompt ──────────────────────────────────────────
     const {
       packageId,
-      amount,
       payerPhone,
       networkChannel,
       otpCode,
       reference,
     } = body;
 
-    if (!packageId || !amount || !payerPhone) {
-      return new Response(JSON.stringify({ error: "Missing required fields (packageId, amount, payerPhone)" }), {
+    if (!packageId || !payerPhone) {
+      return new Response(JSON.stringify({ error: "Missing required fields (packageId, payerPhone)" }), {
         status: 400,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
-    if (!pubKey || !apiUser) {
+    if (!pubKey || !apiUser || !accountNumber) {
       return new Response(JSON.stringify({ error: "Moolre credentials are not configured in admin settings" }), {
         status: 500,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    // Authoritative server-side price & availability lookup (NEVER trust client-supplied amount or open tabs!)
+    const checkoutPkg = await resolvePackageForCheckout(String(packageId));
+    if (!checkoutPkg.openForSale) {
+      return new Response(
+        JSON.stringify({ error: checkoutPkg.reason || "This package is no longer available for purchase." }),
+        {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        }
+      );
+    }
+    const serverAmount = checkoutPkg.price;
+    if (serverAmount === null || serverAmount <= 0) {
+      return new Response(JSON.stringify({ error: "Invalid package or price not available for checkout" }), {
+        status: 400,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
@@ -579,14 +717,14 @@ Deno.serve(async (req: Request) => {
     // Map network channel (MTN: 13, Telecel: 6, AT: 7)
     const channelId = networkChannel || 13;
 
-    console.log(`Moolre collection: user=${user.id}, phone=${cleanPhone}, amount=${amount}, ref=${txReference}, otp=${otpCode ? "provided" : "none"}`);
+    console.log(`Moolre collection: user=${user.id}, phone=${cleanPhone}, amount=${serverAmount}, ref=${txReference}, otp=${otpCode ? "provided" : "none"}`);
 
     // ── Test Mode ──────────────────────────────────────────────────────────────
     if (testMode) {
       await supabaseAdmin.from("manual_payments").insert({
         user_id: user.id,
         package_id: packageId,
-        amount: Number(amount),
+        amount: serverAmount,
         sender_name: user.user_metadata?.full_name || "Moolre Test User",
         sender_phone: cleanPhone,
         reference_code: txReference,
@@ -633,7 +771,7 @@ Deno.serve(async (req: Request) => {
       channel: Number(channelId),
       currency: "GHS",
       payer: cleanPhone,
-      amount: String(amount),
+      amount: String(serverAmount),
       externalref: txReference,
       accountnumber: accountNumber,
       reference: `A1-TipsDeck VIP (${packageId})`,
@@ -649,11 +787,8 @@ Deno.serve(async (req: Request) => {
     let moolreData = await callMoolre(requestBody);
 
     // ── OTP Required (TP14) ───────────────────────────────────────────────────
-    if (
-      moolreData.code === OTP_REQUIRED_CODE ||
-      moolreData.code === 14 ||
-      moolreData.code === "14"
-    ) {
+    const moolreCode = String(moolreData?.code || "").trim().toUpperCase();
+    if (moolreCode === OTP_REQUIRED_CODE || moolreCode === "14") {
       return new Response(
         JSON.stringify({
           otpRequired: true,
@@ -668,7 +803,7 @@ Deno.serve(async (req: Request) => {
     // Moolre's TP17 ONLY verifies the phone OTP — it does NOT push the MoMo PIN
     // prompt yet. A follow-up call WITHOUT otpcode is required to trigger TR099.
     let finalTxRef = txReference;
-    if (moolreData?.code === OTP_VERIFIED_CODE || moolreData?.code === "TP17") {
+    if (moolreCode === OTP_VERIFIED_CODE) {
       console.log("OTP verified (TP17) — triggering USSD PIN prompt...");
       moolreData = await callMoolre({
         ...baseRequestBody,
@@ -676,8 +811,9 @@ Deno.serve(async (req: Request) => {
       });
 
       // If Moolre rejects the reused externalref with TP13, retry once with a fresh unique ref
+      const retryCode = String(moolreData?.code || "").trim().toUpperCase();
       const isDuplicateRef =
-        moolreData?.code === "TP13" ||
+        retryCode === "TP13" ||
         (typeof moolreData?.message === "string" &&
           moolreData.message.toLowerCase().includes("must be unique"));
 
@@ -692,21 +828,22 @@ Deno.serve(async (req: Request) => {
     }
 
     // ── Moolre success check ───────────────────────────────────────────────────
-    // TR099 / TR00 / status === 1 = USSD PIN prompt dispatched to payer's phone
+    // Only treat TR099 / TR00 (or status=1 with a non-TP code) as a dispatched USSD PIN prompt
+    const finalCode = String(moolreData?.code || "").trim().toUpperCase();
     const moolreOk =
-      moolreData?.status === 1 ||
-      moolreData?.status === "1" ||
-      moolreData?.code === "TR099" ||
-      moolreData?.code === "TR00";
+      finalCode === "TR099" ||
+      finalCode === "TR00" ||
+      ((moolreData?.status === 1 || moolreData?.status === "1") && !finalCode.startsWith("TP"));
 
     if (!moolreOk) {
       console.error("Moolre API error response:", JSON.stringify(moolreData));
       const errMsg = moolreData?.message
-        ? `Moolre [${moolreData.code || 'ERR'}]: ${moolreData.message}`
+        ? `Moolre [${finalCode || "ERR"}]: ${moolreData.message}`
         : "Could not trigger USSD prompt. Please check your phone number and try again.";
       return new Response(
         JSON.stringify({
           error: errMsg,
+          code: finalCode || null,
           details: moolreData,
         }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
@@ -724,7 +861,7 @@ Deno.serve(async (req: Request) => {
       await supabaseAdmin.from("manual_payments").insert({
         user_id: user.id,
         package_id: packageId,
-        amount: Number(amount),
+        amount: serverAmount,
         sender_name: user.user_metadata?.full_name || "MoMo Customer",
         sender_phone: cleanPhone,
         reference_code: finalTxRef,

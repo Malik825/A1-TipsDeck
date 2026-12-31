@@ -87,7 +87,7 @@ function VipPage() {
     queryKey: ["public_admin_settings"],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("admin_settings")
+        .from("public_admin_settings")
         .select("payment_gateway, paystack_public_key, kora_public_key")
         .eq("id", 1)
         .maybeSingle();
@@ -163,16 +163,26 @@ function VipPage() {
   }, [activeAllAccess, navigate]);
 
   const { data: vipSelections = [] } = useQuery({
-    queryKey: ["vip_package_fixtures"],
+    queryKey: ["secure_vip_package_fixtures"],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("vip_package_fixtures")
-        .select(`
-          id, package_id, fixture_id, prediction, odds, result_status,
-          fixtures (id, home_team, away_team, competition, match_time, match_date_iso)
-        `);
+        .from("secure_vip_package_fixtures")
+        .select("id, package_id, fixture_id, prediction, odds, result_status, home_team, away_team, competition, match_time, match_date_iso, sport");
       if (error) throw error;
-      return data || [];
+      return (data || []).map((row: any) => ({
+        ...row,
+        fixtures: row.home_team
+          ? {
+              id: row.fixture_id,
+              home_team: row.home_team,
+              away_team: row.away_team,
+              competition: row.competition,
+              match_time: row.match_time,
+              match_date_iso: row.match_date_iso,
+              sport: row.sport,
+            }
+          : null,
+      }));
     },
   });
 
@@ -224,47 +234,13 @@ function VipPage() {
   };
 
   const buyMutation = useMutation({
-    mutationFn: async ({ packageId, reference }: { packageId: string; reference?: string }) => {
+    mutationFn: async ({ packageId }: { packageId: string; reference?: string }) => {
       if (!user) throw new Error("Not logged in");
-      const pkg = vipPackages.find(p => p.id === packageId);
-      const pkgSels = vipSelections.filter(s => s.package_id === packageId);
-      const snapshot = pkgSels.map(sel => {
-        const fix = resolveFixture(sel);
-        return {
-          id: sel.id,
-          fixture_id: sel.fixture_id,
-          match: fix ? `${fix.home_team} vs ${fix.away_team}` : sel.fixture_id,
-          competition: fix?.competition || "",
-          match_time: fix?.match_time || "",
-          match_date: fix?.match_date_iso || "",
-          prediction: sel.prediction,
-        };
+      const { data, error } = await supabase.rpc("claim_free_package", {
+        p_package_id: packageId,
       });
-
-      const ticketPayload: any = {
-        id: `ticket_${Date.now()}`,
-        package_id: packageId,
-        user_id: user.id,
-        payment_ref: reference,
-        booking_code: pkg?.booking_code || null,
-        snapshot: snapshot.length > 0 ? snapshot : null,
-        amount_paid: Number(pkg?.price || 0),
-      };
-
-      const { error } = await supabase.from("user_tickets").insert(ticketPayload);
-      if (error) {
-        if (error.message?.includes("column")) {
-          const { error: fallbackError } = await supabase.from("user_tickets").insert({
-            id: ticketPayload.id,
-            package_id: packageId,
-            user_id: user.id,
-            payment_ref: reference,
-          });
-          if (fallbackError) throw fallbackError;
-        } else {
-          throw error;
-        }
-      }
+      if (error) throw new Error(error.message || "Could not claim package.");
+      if (!data?.ok) throw new Error(data?.error || "This package requires payment.");
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["user_tickets"] });
@@ -424,7 +400,14 @@ function VipPage() {
                   
                   {/* Title + status */}
                   <div className="flex justify-between items-start mb-6">
-                    <h2 className="text-2xl font-black m-0 text-slate-900 dark:text-white tracking-tight">{pkg.name}</h2>
+                    <div>
+                      {pkg.id === "three_plus_odds" && (
+                        <div className="mb-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[10px] font-bold uppercase tracking-wider">
+                          7-Day Pass · Access for 7 days
+                        </div>
+                      )}
+                      <h2 className="text-2xl font-black m-0 text-slate-900 dark:text-white tracking-tight">{pkg.name}</h2>
+                    </div>
                     <div className="flex items-center gap-2">
                       {overallResult !== "pending" && (
                         <span className={`px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-wider border flex items-center gap-1 ${

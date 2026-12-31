@@ -313,10 +313,10 @@ function SubscriptionsPage() {
 
   // Fetch live selections count per package
   const { data: liveSelections = [] } = useQuery({
-    queryKey: ["vip_package_fixtures_subs"],
+    queryKey: ["secure_vip_package_fixtures_subs"],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("vip_package_fixtures")
+        .from("secure_vip_package_fixtures")
         .select("id, package_id");
       if (error) return [];
       return data || [];

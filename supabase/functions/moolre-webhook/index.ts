@@ -160,6 +160,56 @@ Deno.serve(async (req: Request) => {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
+    // ── Re-verify transaction directly with Moolre API (prevents forged webhooks!) ──
+    const { data: dbSettings } = await supabaseAdmin
+      .from("admin_settings")
+      .select("moolre_api_user, moolre_pub_key, moolre_account_number")
+      .eq("id", 1)
+      .maybeSingle();
+
+    const apiUser = dbSettings?.moolre_api_user || Deno.env.get("MOOLRE_API_USER") || "";
+    const pubKey = dbSettings?.moolre_pub_key || Deno.env.get("MOOLRE_PUB_KEY") || "";
+    const accountNumber = dbSettings?.moolre_account_number || Deno.env.get("MOOLRE_ACCOUNT_NUMBER") || "";
+
+    if (!apiUser || !pubKey || !accountNumber) {
+      console.error("Missing Moolre verification credentials on server");
+      return new Response(JSON.stringify({ error: "Server verification misconfigured" }), {
+        status: 500,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const verifyRes = await fetch("https://api.moolre.com/open/transact/status", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-API-USER": apiUser,
+        "X-API-PUBKEY": pubKey,
+      },
+      body: JSON.stringify({
+        type: 1,
+        idtype: 1,
+        id: reference,
+        accountnumber: accountNumber,
+      }),
+    });
+
+    const verifyData = await verifyRes.json().catch(() => ({}));
+    const verifiedSuccess =
+      verifyData?.data?.txstatus === 1 ||
+      verifyData?.data?.txstatus === "1" ||
+      (typeof verifyData?.data?.status === "string" && verifyData.data.status.toLowerCase() === "successful");
+
+    if (!verifiedSuccess) {
+      console.error(`Moolre webhook verification FAILED for ref=${reference}`, JSON.stringify(verifyData));
+      return new Response(JSON.stringify({ error: "Transaction not verified with Moolre" }), {
+        status: 403,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const verifiedAmount = Number(verifyData?.data?.amount || 0);
+
     // ── Idempotency check ─────────────────────────────────────
     const { data: existingPayment } = await supabaseAdmin
       .from("manual_payments")
@@ -178,6 +228,51 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    // ── Verify paid amount covers package price ───────────────
+    const FALLBACK_SUB_PRICES: Record<string, number> = {
+      sub_all_access: 350,
+      sub_supreme_vvip: 280,
+      sub_supreme: 280,
+      sub_vvip_combo: 220,
+      sub_vip_combo: 120,
+      sub_vip_1: 70,
+      sub_vip_2: 70,
+      sub_vvip_1: 130,
+      sub_vvip_2: 130,
+      sub_silver: 100,
+      sub_gold: 180,
+      sub_platinum: 250,
+      sub_vip1: 70,
+      sub_vip2: 70,
+      sub_vip3: 70,
+    };
+    let expectedPrice: number | null = null;
+    if (finalPackageId.startsWith("sub_")) {
+      const { data: subPlan } = await supabaseAdmin
+        .from("subscription_plans")
+        .select("price")
+        .eq("id", finalPackageId)
+        .maybeSingle();
+      expectedPrice = subPlan && Number(subPlan.price) > 0
+        ? Number(subPlan.price)
+        : (FALLBACK_SUB_PRICES[finalPackageId] ?? null);
+    } else {
+      const { data: vipPkg } = await supabaseAdmin
+        .from("vip_packages")
+        .select("price")
+        .eq("id", finalPackageId)
+        .maybeSingle();
+      expectedPrice = vipPkg && Number(vipPkg.price) > 0 ? Number(vipPkg.price) : null;
+    }
+
+    if (expectedPrice !== null && verifiedAmount + 0.01 < expectedPrice) {
+      console.error(`Moolre webhook underpayment blocked: ref=${reference}, paid=${verifiedAmount}, expected=${expectedPrice}`);
+      return new Response(JSON.stringify({ error: "Paid amount is less than package price" }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     if (existingPayment && existingPayment.status === "approved") {
       console.log("Already processed reference:", reference);
       return new Response(JSON.stringify({ message: "Already processed" }), {
@@ -192,7 +287,7 @@ Deno.serve(async (req: Request) => {
         .update({
           status: "approved",
           transaction_id: transactionId || "moolre_verified",
-          amount: Number(existingPayment.amount) > 0 ? existingPayment.amount : amountPaid,
+          amount: verifiedAmount > 0 ? verifiedAmount : existingPayment.amount,
           updated_at: new Date().toISOString(),
         })
         .eq("id", existingPayment.id);
@@ -200,7 +295,7 @@ Deno.serve(async (req: Request) => {
       const { error: paymentError } = await supabaseAdmin.from("manual_payments").insert({
         user_id: finalUserId,
         package_id: finalPackageId,
-        amount: amountPaid,
+        amount: verifiedAmount > 0 ? verifiedAmount : amountPaid,
         sender_name: payerName,
         sender_phone: phoneNumber || "N/A",
         reference_code: reference,
@@ -259,7 +354,7 @@ Deno.serve(async (req: Request) => {
           user_id: finalUserId,
           subscription_type: subscriptionType,
           status: "active",
-          amount_paid: amountPaid || Number(existingPayment?.amount || 0),
+          amount_paid: verifiedAmount > 0 ? verifiedAmount : Number(existingPayment?.amount || 0),
           payment_ref: reference,
           proof_url: null,
           expires_at: expiresAt.toISOString(),

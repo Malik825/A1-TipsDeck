@@ -139,8 +139,8 @@ function DashboardPage() {
     queryKey: ["public_recovery_package"],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("vip_packages")
-        .select("*")
+        .from("secure_vip_packages")
+        .select("id, name, price, availability_status, result_status, booking_code, combined_odds, expires_at, updated_at, target_packages")
         .eq("id", "recovery")
         .maybeSingle();
       if (error) return null;
@@ -148,7 +148,7 @@ function DashboardPage() {
     },
   });
 
-  // Fetch user's active subscriptions
+  // Fetch all user subscriptions so cancelled/expired rows can override stale payment rows
   const { data: userSubscriptions = [] } = useQuery({
     queryKey: ["user_subscriptions", user?.id],
     queryFn: async () => {
@@ -157,7 +157,6 @@ function DashboardPage() {
         .from("subscriptions")
         .select("*")
         .eq("user_id", user.id)
-        .in("status", ["active", "pending"])
         .order("created_at", { ascending: false });
       if (error) return [];
       return data || [];
@@ -218,13 +217,52 @@ function DashboardPage() {
     (s: any) => s.status === "active" && (!s.expires_at || new Date(s.expires_at) > new Date())
   );
 
-  const approvedManualSub = userPendingPayments.find(
-    (p: any) =>
-      p.status === "approved" &&
-      (p.package_id === "all_access" ||
-        p.package_id === "sub_all_access" ||
-        p.package_id?.startsWith("sub_"))
-  );
+  // Only treat an approved manual payment as an active subscription fallback when:
+  // 1. It is explicitly a subscription package (sub_* or all_access)
+  // 2. It was approved/created within the last 30 days
+  // 3. No corresponding subscriptions row has been cancelled/rejected/expired
+  const isManualSubPaymentValid = (p: any) => {
+    if (!p || p.status !== "approved") return false;
+    const pkgId = String(p.package_id || "");
+    const isSubPkg =
+      pkgId === "all_access" ||
+      pkgId === "sub_all_access" ||
+      pkgId.startsWith("sub_");
+    if (!isSubPkg) return false;
+
+    const approvedAtRaw = p.reviewed_at || p.updated_at || p.created_at;
+    if (!approvedAtRaw) return false;
+    const approvedAtMs = new Date(approvedAtRaw).getTime();
+    if (isNaN(approvedAtMs)) return false;
+    const expiresAtMs = approvedAtMs + 30 * 24 * 60 * 60 * 1000;
+    if (expiresAtMs <= Date.now()) return false;
+
+    const subType = pkgId.replace(/^sub_/, "");
+    const exactSub = p.reference_code
+      ? userSubscriptions.find((s: any) => s.payment_ref === p.reference_code)
+      : null;
+    if (exactSub) {
+      if (exactSub.status !== "active") return false;
+      if (exactSub.expires_at && new Date(exactSub.expires_at).getTime() <= Date.now()) return false;
+      return true;
+    }
+
+    const paymentCreatedMs = p.created_at ? new Date(p.created_at).getTime() : approvedAtMs;
+    const cycleSub = userSubscriptions.find((s: any) => {
+      if (s.subscription_type !== subType) return false;
+      if (!s.created_at) return false;
+      const subCreatedMs = new Date(s.created_at).getTime();
+      return !isNaN(subCreatedMs) && subCreatedMs >= paymentCreatedMs - 5 * 60 * 1000;
+    });
+    if (cycleSub) {
+      if (cycleSub.status !== "active") return false;
+      if (cycleSub.expires_at && new Date(cycleSub.expires_at).getTime() <= Date.now()) return false;
+    }
+
+    return true;
+  };
+
+  const approvedManualSub = userPendingPayments.find(isManualSubPaymentValid);
 
   const effectiveSubscription =
     activeSubscription ||
@@ -233,9 +271,10 @@ function DashboardPage() {
           id: approvedManualSub.id,
           subscription_type: approvedManualSub.package_id.replace(/^sub_/, ""),
           status: "active",
-          expires_at: approvedManualSub.updated_at
-            ? new Date(new Date(approvedManualSub.updated_at).getTime() + 30 * 24 * 60 * 60 * 1000).toISOString()
-            : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+          expires_at: new Date(
+            new Date(approvedManualSub.reviewed_at || approvedManualSub.updated_at || approvedManualSub.created_at).getTime() +
+              30 * 24 * 60 * 60 * 1000
+          ).toISOString(),
         }
       : null);
 
@@ -336,30 +375,36 @@ function DashboardPage() {
   const { data: vipPackages = [] } = useQuery({
     queryKey: ["vip_packages"],
     queryFn: async () => {
-      // Direct query to vip_packages first so unlocked subscribers get the booking code
+      // Read from secure_vip_packages so unpurchased/expired batches never expose booking codes
       const { data, error } = await supabase
-        .from("vip_packages")
-        .select("id, name, price, availability_status, result_status, booking_code, combined_odds, expires_at, updated_at");
-      if (!error && data) return data;
-      // Fallback to secure_vip_packages
-      const { data: fallbackData } = await supabase
         .from("secure_vip_packages")
         .select("id, name, price, availability_status, result_status, booking_code, combined_odds, expires_at, updated_at");
-      return fallbackData || [];
+      if (error) throw error;
+      return data || [];
     },
   });
 
   const { data: vipSelections = [] } = useQuery({
-    queryKey: ["vip_package_fixtures"],
+    queryKey: ["secure_vip_package_fixtures"],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("vip_package_fixtures")
-        .select(`
-          id, package_id, fixture_id, prediction, odds, result_status,
-          fixtures (id, home_team, away_team, competition, match_time, match_date_iso)
-        `);
+        .from("secure_vip_package_fixtures")
+        .select("id, package_id, fixture_id, prediction, odds, result_status, home_team, away_team, competition, match_time, match_date_iso, sport");
       if (error) throw error;
-      return data || [];
+      return (data || []).map((row: any) => ({
+        ...row,
+        fixtures: row.home_team
+          ? {
+              id: row.fixture_id,
+              home_team: row.home_team,
+              away_team: row.away_team,
+              competition: row.competition,
+              match_time: row.match_time,
+              match_date_iso: row.match_date_iso,
+              sport: row.sport,
+            }
+          : null,
+      }));
     },
   });
 
@@ -390,8 +435,8 @@ function DashboardPage() {
       return live?.result_status || sel.result_status || "pending";
     });
     if (sels.length > 0) {
-      if (sels.some((s: any) => s.result_status === "lost")) return "lost";
-      if (sels.every((s: any) => s.result_status === "won")) return "won";
+      if (sels.some((status: string) => status === "lost")) return "lost";
+      if (sels.every((status: string) => status === "won")) return "won";
       return "pending";
     }
     return isValidTicket ? "pending" : "completed";
@@ -399,7 +444,7 @@ function DashboardPage() {
 
   const isPackageUnlockedForUser = (pkgId: string) => {
     const now = new Date();
-    // 1. Check userSubscriptions
+    // 1. Check active unexpired subscriptions
     const hasSub = userSubscriptions.some((s: any) => {
       if (s.status !== "active") return false;
       if (s.expires_at && new Date(s.expires_at) < now) return false;
@@ -413,9 +458,9 @@ function DashboardPage() {
     });
     if (hasSub) return true;
 
-    // 2. Check approved manual payments for subscriptions
+    // 2. Fallback: approved manual subscription payments still within 30 days and not cancelled/rejected
     const hasApprovedManualSub = userPendingPayments.some((p: any) => {
-      if (p.status !== "approved") return false;
+      if (!isManualSubPaymentValid(p)) return false;
       const pkg = p.package_id;
       if (pkg === "all_access" || pkg === "sub_all_access") return true;
       if (pkg === pkgId || pkg === `sub_${pkgId}`) return true;
@@ -426,14 +471,8 @@ function DashboardPage() {
     });
     if (hasApprovedManualSub) return true;
 
-    // 3. Check approved manual payments for single packages
-    const hasApprovedManualPkg = userPendingPayments.some((p: any) => {
-      if (p.status !== "approved") return false;
-      return p.package_id === pkgId;
-    });
-    if (hasApprovedManualPkg) return true;
-
-    // 4. Check userTickets
+    // 3. Single-package purchases are ONLY valid for the current batch via user_tickets
+    // (never via historical manual_payments rows, which would unlock future days' games).
     const pkg = vipPackages.find((p: any) => p.id === pkgId);
     if (pkg && hasUserPurchasedPackage(userTickets, pkg)) return true;
 

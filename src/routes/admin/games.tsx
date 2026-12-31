@@ -7,7 +7,7 @@ import { Edit2, Upload, Plus, ChevronDown, Trash2, RotateCcw, MessageSquare } fr
 
 export const Route = createFileRoute("/admin/games")({ component: AdminGamesPage });
 
-type PackageTab = "free" | "vip_1" | "vip_2" | "vvip_1" | "vvip_2" | "supreme_vvip" | "recovery";
+type PackageTab = "free" | "vip_1" | "vip_2" | "vvip_1" | "vvip_2" | "supreme_vvip" | "three_plus_odds" | "recovery";
 type ResultStatus = "pending" | "won" | "lost";
 type AvailabilityStatus = "draft" | "available" | "sold_out";
 
@@ -633,6 +633,7 @@ function AdminGamesPage() {
     { key: "vvip_1", label: "VVIP 1" },
     { key: "vvip_2", label: "VVIP 2" },
     { key: "supreme_vvip", label: "SUPREME VVIP 👑" },
+    { key: "three_plus_odds", label: "3+ Odds" },
     { key: "recovery", label: "Recovery 🔄" },
   ];
 

@@ -32,6 +32,15 @@ export function isTicketValidForPackage(ticket: any, pkg: any): boolean {
   if (!ticket || !pkg) return false;
   if (ticket.package_id !== pkg.id) return false;
 
+  // 7-Day Pass for 3+ Odds: stays valid for 7 full days from purchase
+  if (pkg.id === "three_plus_odds" && ticket.purchased_at) {
+    const purchasedMs = new Date(ticket.purchased_at).getTime();
+    if (!isNaN(purchasedMs) && purchasedMs + 7 * 24 * 60 * 60 * 1000 > Date.now()) {
+      return true;
+    }
+    return false;
+  }
+
   // 1. If package availability status is explicitly marked as expired
   if (pkg.availability_status === "expired") {
     return false;

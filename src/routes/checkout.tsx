@@ -236,7 +236,7 @@ function CheckoutPage() {
         try {
           const { data: dbSubPlan } = await supabase
             .from("subscription_plans")
-            .select("id, name, price")
+            .select("id, name, price, is_active")
             .eq("id", pkgId)
             .maybeSingle();
           if (dbSubPlan) {
@@ -244,29 +244,57 @@ function CheckoutPage() {
               id: dbSubPlan.id,
               name: dbSubPlan.name,
               price: Number(dbSubPlan.price),
+              availability_status: dbSubPlan.is_active === false ? "draft" : "available",
+              result_status: "pending",
+              expires_at: null as string | null,
             };
           }
         } catch (e) {
           console.warn("Could not load dynamic subscription plan, using fallback:", e);
         }
-        return SUBSCRIPTION_PACKAGES[pkgId] ?? null;
+        const fallback = SUBSCRIPTION_PACKAGES[pkgId];
+        return fallback
+          ? {
+              ...fallback,
+              availability_status: "available",
+              result_status: "pending",
+              expires_at: null as string | null,
+            }
+          : null;
       }
       const { data, error } = await supabase
         .from("secure_vip_packages")
-        .select("id, name, price, combined_odds")
+        .select("id, name, price, combined_odds, availability_status, result_status, expires_at")
         .eq("id", pkgId)
         .maybeSingle();
       if (error) throw error;
       return data;
     },
     enabled: !!pkgId,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
   });
+
+  const isPkgExpired = Boolean(pkg?.expires_at && new Date(pkg.expires_at).getTime() < Date.now());
+  const isPkgSettled = Boolean(pkg?.result_status && pkg.result_status !== "pending");
+  const isPkgUnavailable = Boolean(
+    pkg && (pkg.availability_status !== "available" || isPkgExpired || isPkgSettled)
+  );
+  const unavailableReason = !pkg
+    ? "This package could not be found."
+    : pkg.availability_status === "sold_out"
+      ? "This package is currently Sold Out and is no longer accepting payments or proof submissions."
+      : isPkgExpired || pkg.availability_status === "expired"
+        ? "This package has expired and is no longer accepting payments or proof submissions."
+        : isPkgSettled
+          ? "This package has already been settled and is closed for new orders."
+          : "This package is not currently available for purchase.";
 
   const { data: adminSettings } = useQuery({
     queryKey: ["public_admin_settings"],
     queryFn: async () => {
       const { data } = await supabase
-        .from("admin_settings")
+        .from("public_admin_settings")
         .select("payment_gateway, momo_number, momo_name, momo_network, momo_instructions, moolre_test_mode")
         .eq("id", 1)
         .maybeSingle();
@@ -579,6 +607,7 @@ function CheckoutPage() {
     mutationFn: async () => {
       if (!user) throw new Error("Please log in to continue.");
       if (!pkg) throw new Error("Package not found.");
+      if (isPkgUnavailable) throw new Error(unavailableReason);
       if (!moolrePhone.trim() || moolrePhone.trim().length < 9) {
         throw new Error("Please enter a valid Mobile Money phone number.");
       }
@@ -713,40 +742,12 @@ function CheckoutPage() {
     },
   });
 
-  // ── Test Mode Simulated Approval ──────────────────────────────────────────
+  // ── Test Mode Simulated Approval (Disabled client-side for security) ──────
   const simulateApprovalMutation = useMutation({
     mutationFn: async () => {
-      if (!activeRef || !user || !pkg) throw new Error("No active reference");
-
-      // Update manual payment to approved
-      await supabase
-        .from("manual_payments")
-        .update({ status: "approved" })
-        .eq("reference_code", activeRef);
-
-      // Create ticket
-      const ticketId = `ticket_sim_${Date.now()}`;
-      await supabase.from("user_tickets").insert({
-        id: ticketId,
-        user_id: user.id,
-        package_id: pkg.id,
-        payment_ref: activeRef,
-      });
-
-      // If subscription, activate
-      if (isSubscription) {
-        const subType = pkgId.replace("sub_", "");
-        const exp = new Date();
-        exp.setDate(exp.getDate() + 30);
-        await supabase.from("subscriptions").insert({
-          user_id: user.id,
-          subscription_type: subType,
-          status: "active",
-          amount_paid: priceGHS,
-          payment_ref: activeRef,
-          expires_at: exp.toISOString(),
-        });
-      }
+      throw new Error(
+        "Client-side payment simulation is disabled for security. Access is granted strictly after server-verified payment or admin approval."
+      );
     },
     onSuccess: () => {
       showModal({
@@ -825,6 +826,7 @@ function CheckoutPage() {
     mutationFn: async () => {
       if (!user) throw new Error("Please log in to continue.");
       if (!pkg) throw new Error("Package not found.");
+      if (isPkgUnavailable) throw new Error(unavailableReason);
       if (!senderName.trim()) throw new Error("Please enter your full name.");
       if (!proofFile) throw new Error("Please upload a payment screenshot.");
 
@@ -866,7 +868,12 @@ function CheckoutPage() {
         proof_url: proofUrl,
         status: "pending",
       });
-      if (error) throw error;
+      if (error) {
+        if (error.code === "42501" || String(error.message || "").toLowerCase().includes("row-level security")) {
+          throw new Error("This package is no longer available for new payments or proof submissions.");
+        }
+        throw error;
+      }
 
       if (isSubscription) {
         const subscriptionType = pkgId.replace("sub_", "");
@@ -917,6 +924,34 @@ function CheckoutPage() {
           className="px-5 py-2.5 bg-green-600 text-white font-bold rounded-xl text-sm">
           Browse Packages
         </button>
+      </div>
+    );
+  }
+
+  // ── Guard: sold out / draft / expired / settled package ───────────────────
+  if (!pkg || isPkgUnavailable) {
+    return (
+      <div className="min-h-screen bg-slate-50 dark:bg-[#0a0d12] flex flex-col">
+        <SiteHeader />
+        <div className="flex-1 flex flex-col items-center justify-center p-8 text-center gap-5 pt-24">
+          <div className="w-16 h-16 rounded-2xl bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-600 dark:text-red-400">
+            <Lock className="w-7 h-7" />
+          </div>
+          <div className="max-w-md space-y-2">
+            <h1 className="text-2xl font-bold text-slate-900 dark:text-white m-0">
+              {pkg ? `${pkg.name} is closed` : "Package unavailable"}
+            </h1>
+            <p className="text-sm text-slate-600 dark:text-slate-400 m-0 leading-relaxed">
+              {unavailableReason}
+            </p>
+          </div>
+          <button
+            onClick={() => navigate({ to: "/vip" })}
+            className="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-sm cursor-pointer transition-colors"
+          >
+            View Available Packages
+          </button>
+        </div>
       </div>
     );
   }

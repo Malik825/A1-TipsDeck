@@ -1,12 +1,20 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.0";
+import { createClient } from "npm:@supabase/supabase-js@2";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-paystack-signature",
 };
 
-serve(async (req) => {
+function timingSafeEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let result = 0;
+  for (let i = 0; i < a.length; i++) {
+    result |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return result === 0;
+}
+
+Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
@@ -20,31 +28,45 @@ serve(async (req) => {
     const signature = req.headers.get("x-paystack-signature");
     const secretKey = Deno.env.get("PAYSTACK_SECRET_KEY");
 
-    // Verify Paystack HMAC-SHA512 Signature if secret key is configured
-    if (secretKey && signature) {
-      const encoder = new TextEncoder();
-      const keyData = encoder.encode(secretKey);
-      const msgData = encoder.encode(rawBody);
+    // Fail closed: require Paystack secret key AND valid HMAC-SHA512 signature
+    if (!secretKey) {
+      console.error("PAYSTACK_SECRET_KEY not configured");
+      return new Response(JSON.stringify({ error: "Server misconfigured" }), {
+        status: 500,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
 
-      const cryptoKey = await crypto.subtle.importKey(
-        "raw",
-        keyData,
-        { name: "HMAC", hash: "SHA-512" },
-        false,
-        ["sign"]
-      );
+    if (!signature) {
+      console.error("Missing Paystack webhook signature");
+      return new Response(JSON.stringify({ error: "Missing signature" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
 
-      const signatureBuffer = await crypto.subtle.sign("HMAC", cryptoKey, msgData);
-      const hashArray = Array.from(new Uint8Array(signatureBuffer));
-      const expectedSignature = hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
+    const encoder = new TextEncoder();
+    const keyData = encoder.encode(secretKey);
+    const msgData = encoder.encode(rawBody);
 
-      if (expectedSignature !== signature) {
-        console.error("Invalid Paystack Webhook Signature");
-        return new Response(JSON.stringify({ error: "Invalid signature" }), {
-          status: 401,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      }
+    const cryptoKey = await crypto.subtle.importKey(
+      "raw",
+      keyData,
+      { name: "HMAC", hash: "SHA-512" },
+      false,
+      ["sign"]
+    );
+
+    const signatureBuffer = await crypto.subtle.sign("HMAC", cryptoKey, msgData);
+    const hashArray = Array.from(new Uint8Array(signatureBuffer));
+    const expectedSignature = hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
+
+    if (!timingSafeEqual(expectedSignature, signature)) {
+      console.error("Invalid Paystack Webhook Signature");
+      return new Response(JSON.stringify({ error: "Invalid signature" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
     }
 
     const payload = JSON.parse(rawBody);
@@ -105,6 +127,21 @@ serve(async (req) => {
         console.warn(`User with email ${customerEmail} not found in Supabase Auth`);
         return new Response(JSON.stringify({ message: "User not found" }), {
           status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      // Verify paid amount covers package price (Paystack sends minor units)
+      const amountPaidMajor = Number(data.amount || 0) / 100;
+      const { data: vipPkg } = await supabaseAdmin
+        .from("vip_packages")
+        .select("price")
+        .eq("id", packageId)
+        .maybeSingle();
+      if (vipPkg && Number(vipPkg.price) > 0 && amountPaidMajor + 0.01 < Number(vipPkg.price)) {
+        console.error(`Paystack underpayment blocked: ref=${reference}, paid=${amountPaidMajor}, expected=${vipPkg.price}`);
+        return new Response(JSON.stringify({ error: "Paid amount is less than package price" }), {
+          status: 400,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }

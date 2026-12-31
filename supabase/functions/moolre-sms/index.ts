@@ -1,5 +1,4 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.0";
+import { createClient } from "npm:@supabase/supabase-js@2";
 
 // ============================================================
 // Moolre SMS Dispatcher
@@ -30,7 +29,7 @@ const corsHeaders = {
 
 const MOOLRE_SMS_BASE = "https://api.moolre.com";
 
-serve(async (req) => {
+Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
@@ -69,7 +68,9 @@ serve(async (req) => {
       .eq("id", user.id)
       .single();
 
-    const isAdmin = profile?.is_admin === true || ["admin", "superadmin"].includes(profile?.role || "");
+    const isAdmin =
+      profile?.is_admin === true ||
+      ["admin", "superadmin", "super-admin", "super_admin"].includes(String(profile?.role || user.app_metadata?.role || "").toLowerCase().trim());
 
     if (!isAdmin) {
       return new Response(JSON.stringify({ error: "Forbidden: admins only" }), {
@@ -98,22 +99,15 @@ serve(async (req) => {
       .maybeSingle();
 
     const apiUser = dbSettings?.moolre_api_user || Deno.env.get("MOOLRE_API_USER") || "a1tipsdeck";
-    let pubKey = dbSettings?.moolre_pub_key || Deno.env.get("MOOLRE_PUB_KEY") || "";
-    let secretKey = dbSettings?.moolre_secret_key || Deno.env.get("MOOLRE_SECRET_KEY") || "";
+    const pubKey = dbSettings?.moolre_pub_key || Deno.env.get("MOOLRE_PUB_KEY") || "";
+    const secretKey = dbSettings?.moolre_secret_key || Deno.env.get("MOOLRE_SECRET_KEY") || "";
     const senderId = dbSettings?.moolre_sender_id || Deno.env.get("MOOLRE_SENDER_ID") || "A1TIPS";
     const testMode = dbSettings?.moolre_test_mode !== undefined
       ? Boolean(dbSettings.moolre_test_mode)
       : Deno.env.get("MOOLRE_TEST_MODE") === "true";
 
-    if (!pubKey || pubKey.includes("77702") || pubKey.includes("AlfdLlid")) {
-      pubKey = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ1c2VyaWQiOjExMDkwOSwid2FsbGV0aWQiOiI3ODMzMSIsImV4cCI6MTk1NjUyNzk5OX0.Dt8M2UCTHgBiQ2kiAlfdLIidIT9LqY8822lsEe4j2Kc";
-    }
-    if (!secretKey || secretKey.startsWith("frIolb") || secretKey.startsWith("CrGfp")) {
-      secretKey = "bOYwB4Buu8zCZ9zDiscmwHKyH4C8abeBfdIp5rvvtTlrfjuv4k3PcR8eUkAkcT2l";
-    }
-
-    if (!secretKey) {
-      return new Response(JSON.stringify({ error: "Moolre Secret Key is not configured yet" }), {
+    if (!pubKey || !secretKey) {
+      return new Response(JSON.stringify({ error: "Moolre SMS API keys are not configured" }), {
         status: 500,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
