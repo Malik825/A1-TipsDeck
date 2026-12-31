@@ -31,7 +31,7 @@ export function CustomerCareButton() {
     ? `https://wa.me/${rawWhatsapp.startsWith("0") ? "233" + rawWhatsapp.slice(1) : rawWhatsapp}?text=${encodeURIComponent("Hello A1-TipsDeck Support, I need assistance.")}`
     : null;
   const telegramUrl = settings?.telegram_link || "https://t.me/+S6zQhRKDOV02YjJk";
-  const supportEmail = settings?.support_email || "support@a1-tipsdeck.com";
+  const supportEmail = settings?.support_email || "emmanuelapp053@gmail.com";
 
   return (
     <div className="fixed bottom-20 lg:bottom-5 right-4 lg:right-5 z-50 flex flex-col items-end gap-2.5">
